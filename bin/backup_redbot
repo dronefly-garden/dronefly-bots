@@ -1,4 +1,31 @@
 #!/bin/bash
+# Checkpoint each instance's workspace DB before copying it. The DB lives inside
+# the instance's Red data dir (`data/<instance>/cogs/INatCog/workspace.db`) so
+# `redbot-setup backup` includes it, but the bots keep running during backup and
+# SQLite is in WAL mode: a checkpoint folds the WAL into the main file so the
+# copy is self-contained. (A perfect snapshot still needs the bot quiesced or the
+# sqlite3 online-backup API; this narrows the window a lot for no downtime.)
+$HOME/.local/bin/uv run --directory /home/redbot/dronefly-monorepo python - <<'PY'
+import pathlib
+import sqlite3
+
+base = pathlib.Path.home() / ".local/share/Red-DiscordBot/data"
+for instance in ("Dronefly", "Dumbo", "SeedWasp", "Polistes"):
+    db = base / instance / "cogs" / "INatCog" / "workspace.db"
+    if not db.is_file():
+        continue
+    try:
+        conn = sqlite3.connect(db, timeout=30)
+        try:
+            conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+        finally:
+            conn.close()
+        print(f"checkpointed {db}")
+    except sqlite3.Error as exc:
+        # Never block the backup on this; report and continue.
+        print(f"checkpoint failed for {db}: {exc}")
+PY
+
 $HOME/.local/bin/uv run --directory /home/redbot/dronefly-monorepo redbot-setup backup Dronefly backups/redbot >/dev/null
 $HOME/.local/bin/uv run --directory /home/redbot/dronefly-monorepo redbot-setup backup Dumbo backups/redbot >/dev/null
 $HOME/.local/bin/uv run --directory /home/redbot/dronefly-monorepo redbot-setup backup SeedWasp backups/redbot >/dev/null

@@ -1,0 +1,248 @@
+name = "config-layer"
+title = "Config layer cutover: Red Config -> SQLite workspace"
+bot = "Apis"
+estimate = "30-40 min (22 steps, 3 optional)"
+release = "Any release touching inatcog store/workspace, dronefly-core workspace, or the Red settings.json import"
+why = """
+The automated suites already cover settings precedence, alias CRUD, profile
+formatting, member_event derivation, TOML/JSON round-trips, the migration cookie,
+per-instance isolation and DB path wiring - all against synthetic fixtures.
+
+What they cannot cover is the live seam: the real settings.json of a real
+instance, real guild roles and permissions, real iNat responses, and surviving a
+real restart. This checklist tests only those. Everything else is deliberately
+left to `uv run pytest`.
+
+Conventions: `discord:` commands are typed in the test guild (default prefix `,`;
+substitute the bot's prefix if it differs). `shell:` commands run on the bot host
+as the redbot user.
+"""
+
+[[preflight]]
+title = "Snapshot the current state BEFORE upgrading"
+command = "discord: ,user list / ,inat show home / ,inat show server / ,place list / ,project list / ,inat show events"
+expect = "Paste the output into your notes. Every parity check below compares against this."
+
+[[preflight]]
+title = "Back up"
+command = "shell: bin/backup_redbot"
+expect = "Completes; note the newest backup path. If a workspace DB already exists, also copy it aside by hand."
+
+[[preflight]]
+title = "Deploy and restart"
+command = "shell: journalctl -u red@Apis -n 200 | grep -E 'Workspace DB|migrated|CRITICAL'"
+expect = "One 'Workspace DB: .../data/Apis/cogs/INatCog/workspace.db' line and no CRITICAL."
+
+[[section]]
+id = "migration"
+title = "1. Placement and the one-time import"
+why = """
+Highest blast radius and the only part unit tests cannot reach: they use synthetic
+settings.json fixtures, not this instance's.
+"""
+
+[[section.step]]
+id = "migration.path"
+title = "The DB lands inside the instance's Red data dir"
+command = "shell: ls -l ~/.local/share/Red-DiscordBot/data/Apis/cogs/INatCog/workspace.db*"
+expect = "workspace.db exists there (plus -wal/-shm while running). The old shared ~/.local/share/dronefly-core/workspace.db has the mtime it had before the upgrade."
+why_manual = "Tests assert the path helper; only a live instance proves data_manager.cog_data_path resolves there."
+cleanup = "None."
+
+[[section.step]]
+id = "migration.ran-once"
+title = "The import ran, said so, and logged no error"
+command = "shell: grep -E 'Red Config migrated|workspace DB|CRITICAL' <the log from pre-flight 3>"
+expect = "Exactly one 'Red Config migrated to workspace DB'. No CRITICAL, no traceback."
+why_manual = "The cookie/isolation logic is unit-tested; that the real file imports without exception is not."
+
+[[section.step]]
+id = "migration.parity"
+title = "Data matches the pre-upgrade snapshot"
+command = "discord: ,user list / ,inat show home / ,inat show server / ,place list / ,project list / ,inat show events"
+expect = "Same users, home, server, place aliases, project aliases and events as the snapshot. Any difference is a migration bug - stop and report it."
+why_manual = "Parity with the real Red Config is exactly the property synthetic fixtures cannot establish."
+
+[[section.step]]
+id = "migration.cookie"
+title = "A second restart does not re-import"
+command = "shell: restart, then grep the log again"
+expect = "No second 'Red Config migrated' line; ,user list is unchanged."
+why_manual = "Proves the cookie is persisted in the real DB across a real process restart."
+
+[[section]]
+id = "users"
+title = "2. User settings survive a restart"
+why = """
+The store seam is unit-tested; what is not is that a command actually writes it,
+and that the value is still there after the process restarts.
+"""
+
+[[section.step]]
+id = "users.add"
+title = "Register a test user"
+command = "discord: ,user add @yourself <your_inat_login>"
+expect = "Confirmation embed. `,user` now shows your iNat login and a profile."
+why_manual = "Exercises command dispatch plus the live iNat lookup, which no test fakes end-to-end."
+
+[[section.step]]
+id = "users.set-home"
+title = "Change a per-user setting"
+command = "discord: ,user set home <some place>"
+expect = "`,user show settings home` (or `,user`) reports the new place."
+
+[[section.step]]
+id = "users.persist"
+title = "It survives a restart"
+command = "shell+discord: restart, then ,user show settings home"
+expect = "Still the new value. This is the whole point of the DB-backed layer."
+why_manual = "Restart persistence cannot be proven in-process."
+
+[[section.step]]
+id = "users.remove"
+title = "Removal clears the profile"
+command = "discord: ,user remove @yourself"
+expect = "`,user` no longer shows a registration; `,user list` no longer includes you."
+cleanup = "Re-add with `,user add @yourself <login>` if you need the registration for later steps."
+
+[[section]]
+id = "guild"
+title = "3. Guild settings and aliases"
+why = """
+Precedence and alias CRUD are unit-tested; the live checks are that the commands
+reach the DB and that a restart keeps the values.
+"""
+
+[[section.step]]
+id = "guild.home"
+title = "Guild home setting writes and reads back"
+command = "discord: ,inat set home <place name or id>  then  ,inat show home"
+expect = "The new value is shown. Restart and re-check if you want the persistence proof here rather than in section 2."
+
+[[section.step]]
+id = "guild.aliases"
+title = "Place and project aliases resolve"
+command = "discord: ,place add can 6712 / ,place list / ,place can   then   ,project add big 29487 / ,project big"
+expect = "Both aliases appear in their lists and resolve to the right ids in queries."
+
+[[section.step]]
+id = "guild.clear"
+title = "Clearing a setting works and does not over-delete"
+command = "discord: ,inat clear server  (after having set one)"
+expect = "Server setting is gone; place/project aliases and users are untouched."
+why_manual = "`,inat clear` is destructive; only a human should confirm the blast radius on a live guild."
+
+[[section]]
+id = "permissions"
+title = "4. Permissions at the config boundary"
+why = """
+is_member() now gates alias writes (checks._can_manage) and known_all no longer
+confers membership. The rule is unit-tested with fakes; the live guild is where
+role wiring and the Discord member check meet.
+"""
+
+[[section.step]]
+id = "permissions.denied"
+title = "A plain user cannot write aliases"
+setup = "An account with no manage-roles permission, not a member_event project member, and no known_all"
+command = "discord: ,place add can 6712"
+expect = "Refused with a permission message; nothing is written (`,place list` unchanged)."
+
+[[section.step]]
+id = "permissions.allowed"
+title = "An approved member can write aliases"
+setup = "An account that is a live guild member AND approved (member badge visible)"
+command = "discord: ,place add can 6712"
+expect = "Succeeds. This is the intended tightening - confirm it does not lock out your managers."
+why_manual = "The member check combines live Discord membership, scope_memberships and iNat observed-by; only the real guild exercises all three."
+
+[[section]]
+id = "events"
+title = "5. Events and the member badge"
+why = """
+The most valuable manual section. The badge is computed from live Discord
+membership plus iNat observed-by through a real API call and rendered in an
+embed - nothing in the unit suite can reproduce that combination.
+"""
+
+[[section.step]]
+id = "events.set"
+title = "Configure the member event"
+command = "discord: ,inat set event <abbrev> <project_id> True   then   ,inat show events"
+expect = "The event is listed as the main event for this guild (member_event)."
+
+[[section.step]]
+id = "events.badge-on"
+title = "Badge appears for an approved member"
+command = "discord: ,user @known_member"
+expect = "The member badge is present in the user embed."
+why_manual = "Needs a real guild member who really has observations in the iNat project."
+
+[[section.step]]
+id = "events.badge-off"
+title = "Badge disappears after removal"
+command = "discord: ,user remove @that_member   then   ,user @that_member"
+expect = "No member badge. Approvals are read through INatAPI's per-id cache, so if it lingers, run a project command (e.g. `,project <abbrev>`) to refresh, then re-check before failing this step."
+why_manual = "The cache-refresh caveat only shows up live."
+cleanup = "Re-add the member with `,user add @that_member <login>`."
+
+[[section.step]]
+id = "events.menu"
+optional = true
+title = "Event menu message and emoji still work"
+command = "discord: ,inat set event <abbrev> <project_id> True <role> <message> <emoji>   then react to that message"
+expect = "Reaction is accepted; `,event list <abbrev>` reflects the joined user."
+why_manual = "Reaction listeners and message/emoji binding are outside the unit surface."
+
+
+[[section]]
+id = "failure"
+title = "6. Failure is loud (optional, needs a maintenance window)"
+why = """
+New this release: a failed import or a DB from a newer schema must not leave the
+cog serving an empty workspace. Worth one deliberate failure if you can take the
+bot down briefly.
+"""
+
+[[section.step]]
+id = "failure.schema"
+optional = true
+title = "A newer-schema DB is refused, not silently used"
+setup = "Stop the bot. Copy the DB aside first."
+command = "shell: sqlite3 <db> \"update schema_meta set schema_version = 99;\"   then restart"
+expect = "Cog load fails loudly (SchemaVersionError in the log), or commands raise the 'workspace database failed to initialize' message. No silent empty results."
+why_manual = "Deliberately corrupting a live DB is not something automation should do."
+cleanup = "Restore the copied DB, then repeat the parity step."
+
+[[section.step]]
+id = "failure.import"
+optional = true
+title = "A broken settings.json surfaces instead of being swallowed"
+command = "shell: (on a throwaway instance) point the import at malformed JSON and restart"
+expect = "CRITICAL log entry; commands raise CheckFailure rather than returning empty data."
+why_manual = "Requires a throwaway instance or a very careful restore."
+cleanup = "Restore the copy."
+
+[[section]]
+id = "postflight"
+title = "7. Post-flight spot checks (read-only)"
+why = "Cheap, precise confirmation that the DB holds what the UI showed."
+
+[[section.step]]
+id = "postflight.schema"
+title = "Schema version is current"
+command = "shell: sqlite3 -readonly <db> \"select * from schema_meta;\""
+expect = "1|5|<timestamp>"
+
+[[section.step]]
+id = "postflight.cookie"
+title = "The import cookie is set"
+command = "shell: sqlite3 -readonly <db> \"select value_json from scoped_settings where name='red_import_done';\""
+expect = "true"
+
+[[section.step]]
+id = "postflight.counts"
+title = "Counts are plausible"
+command = "shell: for t in scopes scoped_settings scoped_aliases user_profiles scope_memberships; do echo -n \"$t \"; sqlite3 -readonly <db> \"select count(*) from $t;\"; done"
+expect = "Non-zero for every table on a populated instance, and consistent with what the commands showed."
+

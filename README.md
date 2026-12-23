@@ -1,6 +1,22 @@
 # dronefly-bots
 Red DiscordBot configurations for Dronefly and associated bots
 
+## Release checklists
+
+Manual checks for what the automated suites cannot reach (real `settings.json`,
+real guild permissions, real iNat responses, restarts). Run the one that matches
+the release's blast radius:
+
+```bash
+bin/run_checklist checklists/config-layer.toml          # config/workspace changes
+bin/run_checklist checklists/smoke.toml                 # routine dev releases
+bin/run_checklist --print checklists/config-layer.toml  # markdown, for a tracker
+```
+
+Results are written to `reports/<name>-<UTC>.md` (gitignored; pass `--report` to
+keep one). See [checklists/README.md](checklists/README.md) for the ground rules
+and the "automate this next" backlog.
+
 ## Bot configurations
 
 ### Dronefly

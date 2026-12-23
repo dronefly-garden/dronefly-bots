@@ -1,0 +1,54 @@
+name = "smoke"
+title = "Smoke: bot loads and the config layer round-trips"
+bot = "Apis"
+estimate = "5-10 min (7 steps)"
+release = "Any dev release that does not specifically touch the config layer"
+why = """
+A fast confidence pass for routine releases. If a release touches the store,
+workspace or the Red import, run `config-layer.toml` instead - this is its subset.
+"""
+
+[[preflight]]
+title = "Deploy and restart"
+command = "shell: journalctl -u red@Apis -n 100 | grep -E 'Workspace DB|CRITICAL'"
+expect = "Workspace DB line present, no CRITICAL, cog loaded."
+
+[[section]]
+id = "smoke"
+title = "Smoke checks"
+
+[[section.step]]
+id = "smoke.db"
+title = "The DB is where we expect it"
+command = "shell: ls -l ~/.local/share/Red-DiscordBot/data/Apis/cogs/INatCog/workspace.db"
+expect = "Exists, and its mtime moves as you use the bot below."
+
+[[section.step]]
+id = "smoke.user"
+title = "A known user still resolves"
+command = "discord: ,user @a_known_user"
+expect = "Profile embed renders with the expected iNat login and settings."
+
+[[section.step]]
+id = "smoke.alias"
+title = "Alias write and read"
+command = "discord: ,place add smoketest 6712   then   ,place list"
+expect = "Alias appears; remove it afterwards with `,place remove smoketest`."
+
+[[section.step]]
+id = "smoke.guild"
+title = "Guild setting round-trip"
+command = "discord: ,inat show home"
+expect = "Shows the configured home (no error, no empty result)."
+
+[[section.step]]
+id = "smoke.persist"
+title = "A write survives a restart"
+command = "shell+discord: restart, then ,place list"
+expect = "The alias you added (or the home setting) is still there."
+
+[[section.step]]
+id = "smoke.logs"
+title = "No new tracebacks"
+command = "shell: journalctl -u red@Apis --since '-10 min' | grep -c Traceback"
+expect = "0"

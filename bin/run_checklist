@@ -1,0 +1,263 @@
+#!/usr/bin/env python3
+"""Walk a manual release checklist and record the result.
+
+Checklists are TOML (stdlib `tomllib`, Python 3.11+) so they need no extra
+dependency on the host. See ``checklists/README.md`` for the format, which
+checklist applies to which release, and what is worth automating next.
+
+Usage:
+    bin/run_checklist checklists/config-layer.toml
+    bin/run_checklist --print checklists/config-layer.toml
+    bin/run_checklist --only migration --only events checklists/config-layer.toml
+
+Exit status: 0 when nothing failed, 1 when any step failed, 2 when aborted.
+"""
+
+from __future__ import annotations
+
+import argparse
+from datetime import datetime, timezone
+import os
+from pathlib import Path
+import sys
+import tomllib
+
+PROMPT = "  > [p]ass [f]ail [s]kip [n]ote [q]uit: "
+
+
+def load(path: Path) -> dict:
+    with path.open("rb") as fp:
+        return tomllib.load(fp)
+
+
+def steps(spec: dict):
+    """Yield (section, step) for every step in order."""
+    for section in spec.get("section", []):
+        for step in section.get("step", []):
+            yield section, step
+
+
+def selected(spec: dict, only: list[str]) -> dict:
+    """Return a copy of the spec containing only the requested sections."""
+    if not only:
+        return spec
+    known = [s.get("id") for s in spec.get("section", [])]
+    unknown = set(only) - set(known)
+    if unknown:
+        raise SystemExit(
+            f"unknown section id(s): {', '.join(sorted(unknown))}\n"
+            f"available: {', '.join(str(k) for k in known)}"
+        )
+    trimmed = dict(spec)
+    trimmed["section"] = [s for s in spec.get("section", []) if s.get("id") in only]
+    return trimmed
+
+
+def render_markdown(
+    spec: dict, results: dict | None = None, heading: bool = True, meta: bool = True
+) -> str:
+    """Render the checklist as markdown, optionally annotated with results."""
+    lines = []
+    if heading:
+        lines += [f"# {spec.get('title', spec.get('name', 'checklist'))}", ""]
+    if meta:
+        for key in ("bot", "estimate", "release", "scope"):
+            if spec.get(key):
+                lines.append(f"- **{key}:** {spec[key]}")
+    if spec.get("why"):
+        lines += ["", spec["why"].strip()]
+    if spec.get("preflight"):
+        lines += ["", "## Pre-flight", ""]
+        for item in spec["preflight"]:
+            lines.append(f"- [ ] **{item['title']}**")
+            if item.get("command"):
+                lines.append(f"  - run: `{item['command']}`")
+            if item.get("expect"):
+                lines.append(f"  - expect: {item['expect']}")
+    for section in spec.get("section", []):
+        lines += ["", f"## {section.get('title', section.get('id', '?'))}", ""]
+        if section.get("why"):
+            lines += [section["why"].strip(), ""]
+        for step in section.get("step", []):
+            marker = ""
+            if results is not None:
+                status = results.get(step.get("id"), ("not run", ""))[0]
+                marker = f" [{status.upper()}]"
+            optional = " _(optional)_" if step.get("optional") else ""
+            lines.append(f"- [ ] **{step['title']}**{optional}{marker}")
+            if step.get("setup"):
+                lines.append(f"  - setup: {step['setup']}")
+            if step.get("command"):
+                lines.append(f"  - run: `{step['command']}`")
+            if step.get("expect"):
+                lines.append(f"  - expect: {step['expect']}")
+            if step.get("why_manual"):
+                lines.append(f"  - why manual: {step['why_manual']}")
+            if results and results.get(step.get("id"), ("", ""))[1]:
+                lines.append(f"  - note: {results[step['id']][1]}")
+            if step.get("cleanup"):
+                lines.append(f"  - cleanup: {step['cleanup']}")
+    return "\n".join(lines) + "\n"
+
+
+def render_report(spec: dict, results: dict, tester: str) -> str:
+    counts = {"pass": 0, "fail": 0, "skip": 0, "not run": 0}
+    for _, step in steps(spec):
+        counts[results.get(step.get("id"), ("not run", ""))[0]] += 1
+    now = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    header = [
+        f"# {spec.get('title', spec.get('name', 'checklist'))} - result",
+        "",
+        f"- **checklist:** `{spec.get('name', '?')}`",
+        f"- **bot:** {spec.get('bot', '?')}",
+        f"- **tester:** {tester}",
+        f"- **finished (UTC):** {now}",
+        (
+            f"- **result:** {counts['pass']} passed, {counts['fail']} failed, "
+            f"{counts['skip']} skipped, {counts['not run']} not run"
+        ),
+    ]
+    if counts["fail"]:
+        failed = [
+            step["title"]
+            for _, step in steps(spec)
+            if results.get(step.get("id"), ("", ""))[0] == "fail"
+        ]
+        header += ["", "**Blocking failures:**"] + [f"- {t}" for t in failed]
+    return (
+        "\n".join(header)
+        + "\n\n"
+        + render_markdown(spec, results, heading=False, meta=False)
+    )
+
+
+def ask(step: dict, note: str) -> tuple[str, str]:
+    """Prompt for one step's outcome. Returns (status, note)."""
+    while True:
+        try:
+            answer = input(PROMPT).strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            return "quit", note
+        if answer in ("p", "pass", "y", "yes"):
+            return "pass", note
+        if answer in ("f", "fail", "n", "no"):
+            return "fail", note
+        if answer in ("s", "skip"):
+            return "skip", note
+        if answer == "note":
+            try:
+                note = input("  note: ").strip()
+            except (EOFError, KeyboardInterrupt):
+                print()
+                return "quit", note
+            continue
+        if answer in ("q", "quit"):
+            return "quit", note
+        print("  ? enter p, f, s, n or q")
+
+
+def walk(spec: dict) -> tuple[dict, str, bool]:
+    """Interactively walk the checklist. Returns (results, tester, aborted)."""
+    tester = os.environ.get("USER") or os.environ.get("USERNAME") or "unknown"
+    results: dict[str, tuple[str, str]] = {}
+
+    print(f"\n=== {spec.get('title', spec.get('name'))} ===")
+    for key in ("bot", "estimate", "scope", "release"):
+        if spec.get(key):
+            print(f"{key}: {spec[key]}")
+    if spec.get("why"):
+        print(f"\n{spec['why'].strip()}")
+    if spec.get("preflight"):
+        print("\n--- pre-flight (do these first) ---")
+        for item in spec["preflight"]:
+            print(f"- {item['title']}")
+            if item.get("command"):
+                print(f"    run:    {item['command']}")
+            if item.get("expect"):
+                print(f"    expect: {item['expect']}")
+
+    total = sum(1 for _ in steps(spec))
+    index = 0
+    for section in spec.get("section", []):
+        print(f"\n--- {section.get('title', section.get('id'))} ---")
+        if section.get("why"):
+            print(section["why"].strip())
+        for step in section.get("step", []):
+            index += 1
+            optional = " (optional)" if step.get("optional") else ""
+            print(f"\n[{index}/{total}] {step['title']}{optional}")
+            if step.get("setup"):
+                print(f"  setup:  {step['setup']}")
+            if step.get("command"):
+                print(f"  run:    {step['command']}")
+            print(f"  expect: {step.get('expect', '(see step title)')}")
+            if step.get("why_manual"):
+                print(f"  why:    {step['why_manual']}")
+            status, note = ask(step, "")
+            step_id = step.get("id", str(index))
+            if status == "quit":
+                results[step_id] = ("not run", note)
+                return results, tester, True
+            results[step_id] = (status, note)
+            if step.get("cleanup"):
+                print(f"  cleanup: {step['cleanup']}")
+    return results, tester, False
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("checklist", type=Path, help="path to a checklist .toml")
+    parser.add_argument(
+        "--print",
+        dest="print_only",
+        action="store_true",
+        help="print the checklist as markdown instead of walking it",
+    )
+    parser.add_argument(
+        "--only",
+        action="append",
+        default=[],
+        metavar="SECTION_ID",
+        help="only run this section (repeatable)",
+    )
+    parser.add_argument(
+        "--report",
+        type=Path,
+        default=None,
+        help="report path (default: reports/<name>-<UTC timestamp>.md)",
+    )
+    args = parser.parse_args(argv)
+
+    spec = selected(load(args.checklist), args.only)
+
+    if args.print_only or not sys.stdin.isatty():
+        sys.stdout.write(render_markdown(spec))
+        return 0
+
+    results, tester, aborted = walk(spec)
+
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    report = args.report or (
+        Path("reports") / f"{spec.get('name', args.checklist.stem)}-{stamp}.md"
+    )
+    report.parent.mkdir(parents=True, exist_ok=True)
+    report.write_text(render_report(spec, results, tester), encoding="utf-8")
+
+    failures = [k for k, v in results.items() if v[0] == "fail"]
+    skipped = [k for k, v in results.items() if v[0] == "skip"]
+    passed = [k for k, v in results.items() if v[0] == "pass"]
+    not_run = [k for k, v in results.items() if v[0] == "not run"]
+    print(f"\nreport: {report}")
+    print(
+        f"{len(passed)} passed, {len(failures)} failed, "
+        f"{len(skipped)} skipped, {len(not_run)} not run"
+    )
+    if aborted:
+        print("aborted - remaining steps recorded as not run")
+        return 2
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

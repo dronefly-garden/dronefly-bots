@@ -1,0 +1,5 @@
+# Per-run checklist output (bin/run_checklist). Use --report to write one
+# somewhere you want to keep it, e.g. --report ../reports/apart-0.7.0.md
+reports/
+__pycache__/
+*.pyc

@@ -33,6 +33,11 @@ bin/check_standby                       # read-only audit, non-zero on any gap
 bin/run_checklist checklists/failover.toml   # the runbook, if the primary is gone
 ```
 
+On `bgpc`, `~/bin/backup_redbot` and `~/bin/restore_redbot` are **symlinks into this
+checkout** (`~/dronefly-bots/bin/`), so `git -C ~/dronefly-bots pull` is the whole
+deployment for them. Do not copy them into `~/bin` by hand: that is how the installed
+backup script silently drifted ahead of the repo in December 2026.
+
 `docs/tasks/hosts.md` in `dronefly-monorepo` records the verified state of both hosts,
 the gaps a failover has to close, and how to keep the standby current.
 

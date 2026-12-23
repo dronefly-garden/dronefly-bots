@@ -1,6 +1,6 @@
 name = "intents"
 title = "Optional privileged intents: disclosure, and graceful degradation without them"
-bot = "CuckooBee (both optional intents disabled) and Apis (both enabled)"
+bot = "CuckooBee (cannot have the intents) and Apis (has both)"
 estimate = "10 min (3 pre-flight + 6 steps)"
 release = "Any release touching inatcog/info.json, inatcog/intents.py, or the autoobs / dot_taxon / user-list settings and help"
 why = """
@@ -13,14 +13,17 @@ help text, but only a live bot shows the rendered result.
 
 **Degradation.** The absent-intent behaviour is a gateway fact that cannot be faked
 in-process: with `message_content` off Discord never delivers message text at all, and with
-`members` off the member cache is partial. Intents are enabled per Discord *application*, not
-per guild, so this needs its own bot. That is what CuckooBee is for: its application has both
-optional privileged intents disabled on purpose, giving the degraded paths live coverage on
-every release.
+`members` off the member cache is partial. Privileged intents are approved per Discord
+*application*, not per guild, so this needs an application that does not have them.
 
-Do not enable the intents on CuckooBee - that deletes the only live coverage of the
-absent-intent behaviour. The enabled path is checked on Apis, so a release cannot pass by
-degrading everywhere.
+CuckooBee is that application, and permanently so: it sits in Red's support server, which put
+it over the server count where Discord requires privileged-intent review, and that review was
+deliberately never applied for. Its `Guild Members` and `Message Content` stay off, so the
+degraded paths get live coverage on every release without anyone having to remember to break
+an instance on purpose.
+
+The enabled path is checked on Apis, the small release-check instance that does have both
+intents, so a release cannot pass by degrading everywhere.
 
 Conventions: `discord:` commands are typed in a guild you can break. CuckooBee's prefix is
 `c.` and Apis uses `a.`. `shell:` commands run on the bot host as the redbot user; substitute
@@ -30,12 +33,12 @@ your instance name in the paths if it differs.
 [[preflight]]
 title = "CuckooBee is really running without the intents"
 command = "shell: journalctl -u red@CuckooBee -n 200 | grep 'privileged intent'"
-expect = "Two WARNING lines from red.dronefly.inatcog.intents, one for Guild Members and one for Message Content. Neither present => either the intents are enabled (stop and fix the application) or inatcog is not loaded on this instance."
+expect = "Two WARNING lines from red.dronefly.inatcog.intents, one for Guild Members and one for Message Content. These cannot be enabled on this application, so if they are missing the likely causes are that inatcog is not loaded here or the window missed startup - widen -n before concluding."
 
 [[preflight]]
 title = "Apis is really running with them"
 command = "shell: journalctl -u red@Apis -n 200 | grep -c 'privileged intent'"
-expect = "0 - no warnings. If Apis warns too, the section 3 comparison proves nothing."
+expect = "0 - no warnings. If Apis warns too it has lost the intents (e.g. it grew past the review threshold), which is an instance problem to fix, not a release result - section 3 cannot prove anything until then."
 
 [[preflight]]
 title = "Pick a throwaway channel in a guild CuckooBee is in"

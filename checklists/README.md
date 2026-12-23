@@ -52,11 +52,13 @@ instead, which is handy for pasting into a tracker.
 
 - **Test on Apis** (or your own test instance - substitute its name in the shell
   paths and its command prefix), in a guild you can break, and take a backup first.
-  The exception is `intents.toml`: the optional privileged intents are enabled per
-  Discord *application*, so the degraded paths need a bot that does not have them.
-  That bot is **CuckooBee**, whose `Guild Members` and `Message Content` are
-  disabled on purpose. Use it for that checklist and do not turn them on - it is
-  the only live coverage of the absent-intent behaviour.
+  The exception is `intents.toml`: privileged intents are approved per Discord
+  *application*, so the degraded paths need an application that does not have them.
+  That is **CuckooBee**, and it is permanent rather than a choice: it sits in Red's
+  support server, which put it over the server count that triggers Discord's
+  privileged-intent review, and that review was deliberately never applied for. Its
+  `Guild Members` and `Message Content` stay off, so the absent-intent paths get live
+  coverage for free. Apis, the small release-check instance, has both.
 - **Snapshot before, compare after.** Every parity step compares against the
   output captured in pre-flight; without the snapshot the step is meaningless.
 - **`f` means stop and report.** A failed config-layer step is a data-integrity

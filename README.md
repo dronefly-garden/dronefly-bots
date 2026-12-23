@@ -194,6 +194,20 @@ See https://github.com/dronefly-garden/dronefly-bots/issues/1 for a more thoroug
     - other commands to view & maintain a warnings list, as well as perform automatic actions
     - `;help Warnings` to list them all
 
+### Apis
+
+- **Operator:** `@SyntheticBee` on Discord (GitHub: @synrg)
+- **Public:** no
+- **Purpose:** release checks
+- **Prefixes:** `a.`
+
+- A small instance running `inatcog` and whatever else a release needs to check, present
+  only on the Dronefly support & dev server. Staying small is the point: it keeps the
+  optional privileged intents (`Guild Members`, `Message Content`) approved and enabled
+  without the privileged-intent review that a large bot triggers.
+- The release checklists in [checklists/](checklists/) target it: `config-layer.toml`,
+  `smoke.toml`, and the enabled half of `intents.toml`.
+
 ### CuckooBee
 
 - **Operator:** `@SyntheticBee` on Discord (GitHub: @synrg)
@@ -204,7 +218,9 @@ See https://github.com/dronefly-garden/dronefly-bots/issues/1 for a more thoroug
 #### cogs
 
 - misc. as needed to do do development for each of the bots above
-- its application has the optional privileged intents (`Guild Members`,
-  `Message Content`) **disabled on purpose**: it is the live test bed for
-  `inatcog`'s graceful degradation when they are absent. See
-  [checklists/intents.toml](checklists/intents.toml). Do not enable them.
+- its application **cannot** have the optional privileged intents (`Guild Members`,
+  `Message Content`): it was invited to Red's support server, which put it over the
+  server count that triggers Discord's privileged-intent review, and that review was
+  deliberately not applied for. That makes it the permanent live test bed for
+  `inatcog`'s graceful degradation when the intents are absent - see
+  [checklists/intents.toml](checklists/intents.toml).

@@ -46,9 +46,16 @@ for bot in Dronefly Dumbo SeedWasp Polistes; do
 done
 
 # Publish whatever we have; a mirror can be behind, but it must never be silently
-# stale, so both rsyncs report their own failure through the exit code.
-rsync -a -e "ssh -p 2202" --delete "$BACKUPS/" hope.edennet:backups/redbot/ || status=1
-rsync -a -e "ssh" --delete "$BACKUPS/" atutuwej.wrweo.ca:backups/redbot/ || status=1
+# stale, so both rsyncs report their own failure through the exit code. Refuse to
+# publish a set this run did not add to: exit codes alone proved insufficient when
+# the tarballs went to the wrong directory and rsync cheerfully mirrored old data.
+if [ -z "$(find "$BACKUPS" -maxdepth 1 -name 'redv3_*.tar.gz' -newermt '-1 hour' -print -quit)" ]; then
+    echo "backup_redbot: no tarball newer than 1 hour - refusing to publish a stale mirror" >&2
+    status=1
+else
+    rsync -a -e "ssh -p 2202" --delete "$BACKUPS/" hope.edennet:backups/redbot/ || status=1
+    rsync -a -e "ssh" --delete "$BACKUPS/" atutuwej.wrweo.ca:backups/redbot/ || status=1
+fi
 
 if [ "$status" -ne 0 ]; then
     echo "backup_redbot: one or more steps failed (see above)" >&2

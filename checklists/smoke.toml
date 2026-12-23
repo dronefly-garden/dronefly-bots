@@ -6,6 +6,9 @@ release = "Any dev release that does not specifically touch the config layer"
 why = """
 A fast confidence pass for routine releases. If a release touches the store,
 workspace or the Red import, run `config-layer.toml` instead - this is its subset.
+If it touches the optional privileged intents (info.json, inatcog/intents.py, or
+the autoobs / dot_taxon / user-list notices), also run `intents.toml`, which
+needs CuckooBee.
 """
 
 [[preflight]]

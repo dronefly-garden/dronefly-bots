@@ -10,6 +10,7 @@ the release's blast radius:
 ```bash
 bin/run_checklist checklists/config-layer.toml          # config/workspace changes
 bin/run_checklist checklists/smoke.toml                 # routine dev releases
+bin/run_checklist checklists/intents.toml               # optional privileged intents (needs CuckooBee)
 bin/run_checklist --print checklists/config-layer.toml  # markdown, for a tracker
 ```
 
@@ -203,3 +204,7 @@ See https://github.com/dronefly-garden/dronefly-bots/issues/1 for a more thoroug
 #### cogs
 
 - misc. as needed to do do development for each of the bots above
+- its application has the optional privileged intents (`Guild Members`,
+  `Message Content`) **disabled on purpose**: it is the live test bed for
+  `inatcog`'s graceful degradation when they are absent. See
+  [checklists/intents.toml](checklists/intents.toml). Do not enable them.

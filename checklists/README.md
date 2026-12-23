@@ -5,7 +5,7 @@ by a human against a live bot.
 
 ## Why these exist
 
-The suite (core 175, discord 47, bot 22, CLI 15) covers domain logic: settings
+The suite (core 175, discord 47, bot 47, CLI 15) covers domain logic: settings
 precedence, alias CRUD, profile formatting, `member_event` derivation,
 TOML/JSON round-trips, the migration cookie, per-instance isolation and DB path
 wiring — all against synthetic fixtures.
@@ -28,6 +28,7 @@ belong here.
 |---|---|---|
 | `config-layer.toml` | any release touching `inatcog` store/workspace, `dronefly-core` workspace, or the Red `settings.json` import | 30-40 min |
 | `smoke.toml` | routine dev releases that do not touch the config layer | 5-10 min |
+| `intents.toml` | any release touching `inatcog/info.json`, `inatcog/intents.py`, or the autoobs / dot_taxon / user-list notices | 10 min |
 
 The full set is not expected for every dev release. Pick by blast radius.
 
@@ -51,6 +52,11 @@ instead, which is handy for pasting into a tracker.
 
 - **Test on Apis** (or your own test instance - substitute its name in the shell
   paths and its command prefix), in a guild you can break, and take a backup first.
+  The exception is `intents.toml`: the optional privileged intents are enabled per
+  Discord *application*, so the degraded paths need a bot that does not have them.
+  That bot is **CuckooBee**, whose `Guild Members` and `Message Content` are
+  disabled on purpose. Use it for that checklist and do not turn them on - it is
+  the only live coverage of the absent-intent behaviour.
 - **Snapshot before, compare after.** Every parity step compares against the
   output captured in pre-flight; without the snapshot the step is meaningless.
 - **`f` means stop and report.** A failed config-layer step is a data-integrity
@@ -78,6 +84,12 @@ instead, which is handy for pasting into a tracker.
 5. **Failure paths.** `SchemaVersionError` and the `CheckFailure` surface are
    already unit-tested; wire them into the harness so the optional section 6
    steps can be retired.
+6. **Intents.** Already as automated as it can get: `inatcog/tests/test_intents.py`
+   covers the notice wording, the startup warnings and the help notes, and
+   `test_info_json.py` validates the declaration with Red's own validator. What
+   stays manual in `intents.toml` is gateway behaviour (message text never
+   arriving, a partial member cache) and the `,mydata 3rdparty` rendering -
+   none of which can be faked in-process.
 
 ## Writing a new checklist
 

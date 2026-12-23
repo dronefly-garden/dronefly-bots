@@ -1,0 +1,117 @@
+name = "intents"
+title = "Optional privileged intents: disclosure, and graceful degradation without them"
+bot = "CuckooBee (both optional intents disabled) and Apis (both enabled)"
+estimate = "10 min (3 pre-flight + 6 steps)"
+release = "Any release touching inatcog/info.json, inatcog/intents.py, or the autoobs / dot_taxon / user-list settings and help"
+why = """
+Two halves, and neither can be reached from the test suite.
+
+**Disclosure.** Red renders the statement users see (`[p]mydata 3rdparty`) from the loaded
+extension, and Downloader renders the `optional_privileged_intents` reasons from info.json.
+`inatcog/tests/test_info_json.py` asserts the file content and `test_intents.py` asserts the
+help text, but only a live bot shows the rendered result.
+
+**Degradation.** The absent-intent behaviour is a gateway fact that cannot be faked
+in-process: with `message_content` off Discord never delivers message text at all, and with
+`members` off the member cache is partial. Intents are enabled per Discord *application*, not
+per guild, so this needs its own bot. That is what CuckooBee is for: its application has both
+optional privileged intents disabled on purpose, giving the degraded paths live coverage on
+every release.
+
+Do not enable the intents on CuckooBee - that deletes the only live coverage of the
+absent-intent behaviour. The enabled path is checked on Apis, so a release cannot pass by
+degrading everywhere.
+
+Conventions: `discord:` commands are typed in a guild you can break. CuckooBee's prefix is
+`c.` and Apis uses `a.`. `shell:` commands run on the bot host as the redbot user; substitute
+your instance name in the paths if it differs.
+"""
+
+[[preflight]]
+title = "CuckooBee is really running without the intents"
+command = "shell: journalctl -u red@CuckooBee -n 200 | grep 'privileged intent'"
+expect = "Two WARNING lines from red.dronefly.inatcog.intents, one for Guild Members and one for Message Content. Neither present => either the intents are enabled (stop and fix the application) or inatcog is not loaded on this instance."
+
+[[preflight]]
+title = "Apis is really running with them"
+command = "shell: journalctl -u red@Apis -n 200 | grep -c 'privileged intent'"
+expect = "0 - no warnings. If Apis warns too, the section 3 comparison proves nothing."
+
+[[preflight]]
+title = "Pick a throwaway channel in a guild CuckooBee is in"
+expect = "Note its prefix (`c.`) and that you can post there. CuckooBee is a development instance, so its inatcog config may be sparse; `c.inat set home <place>` first if commands complain about a missing home."
+
+
+[[section]]
+id = "disclosure"
+title = "1. What users are told"
+why = """
+The statement is a user-facing contract, not internals: it is what `[p]mydata 3rdparty` shows
+and what PRIVACY-POLICY.md promises. A drift here is a compliance bug, so read it as a user
+would.
+"""
+
+[[section.step]]
+id = "disclosure.mydata"
+title = "The end user data statement discloses both intents"
+command = "discord: c.mydata 3rdparty"
+expect = "Open the attached page and find iNatCog: the statement names Guild Members and Message Content, says what each is used for, and says the cog works without them with those features unavailable."
+why_manual = "Red loads the statement from the extension (`get_end_user_data_statement(__file__)`), so the rendering and the attachment are only real on a live bot."
+
+[[section.step]]
+id = "disclosure.help"
+title = "The feature help says the intent is needed"
+command = "discord: c.help inat set dot_taxon   then   c.help inat set autoobs server   then   c.help user list"
+expect = "Each renders its note (Message Content for the first two, Guild Members for the list) with the real prefix substituted for `[p]`."
+
+
+[[section]]
+id = "degraded"
+title = "2. Degrading without the intents (CuckooBee)"
+why = """
+The rule is degrade, not refuse: settings must still save, and the only visible differences
+must be the notice plus the feature simply not happening. If any of these refuses a setting or
+raises, the degradation contract is broken.
+"""
+
+[[section.step]]
+id = "degraded.setting-still-saves"
+title = "A setting still saves, with the notice attached"
+command = "discord: c.inat set dot_taxon server on   then   c.inat show dot_taxon"
+expect = "The set confirms 'on' and appends the Message Content notice; the show reports it as on and repeats the notice. Nothing is refused or blocked."
+why_manual = "Confirms on a real gateway that the absent intent is reported, not enforced."
+cleanup = "c.inat set dot_taxon server off"
+
+[[section.step]]
+id = "degraded.feature-inert"
+title = "The feature does nothing, quietly"
+setup = "dot_taxon on for the channel (above), and autoobs on: c.inat set autoobs server on"
+command = "discord: post .rwbl. then post an iNaturalist observation link"
+expect = "No embed for either message, no error reply, no traceback, no reaction. The messages are simply ignored."
+why_manual = "With message_content off Discord delivers no message text, so this is the true absent-intent path - unreachable in-process."
+cleanup = "c.inat set autoobs server off and c.inat set dot_taxon server off"
+
+[[section.step]]
+id = "degraded.user-list"
+title = "The user list warns before it under-reports"
+command = "discord: c.user list"
+expect = "The Guild Members notice is sent as its own line before the list, and the list only contains users the bot has cached as members. Order matters: the warning arrives with the list, not after it."
+why_manual = "A partial member cache is a gateway artefact; the notice ordering is what keeps the list from looking like data loss."
+
+
+[[section]]
+id = "enabled"
+title = "3. The enabled path is unchanged (Apis)"
+why = """
+The mirror image: with the intents enabled nothing may be notice-wrapped, because a notice that
+fires regardless of intent state would train owners to ignore it - and would hide a genuinely
+disabled intent.
+"""
+
+[[section.step]]
+id = "enabled.no-false-notice"
+title = "No notices, and the feature works"
+command = "discord: a.inat show dot_taxon   then   a.inat set dot_taxon server on   then   post .rwbl. in that channel   then   a.user list"
+expect = "No intent notice on any of the four. The `.rwbl.` lookup renders and `a.user list` reports real membership."
+why_manual = "This is the half that proves the notices track intent state rather than being hardcoded."
+cleanup = "a.inat set dot_taxon server off"

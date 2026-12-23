@@ -49,7 +49,8 @@ instead, which is handy for pasting into a tracker.
 
 ## Ground rules
 
-- **Test on Apis**, in a guild you can break, and take a backup first.
+- **Test on Apis** (or your own test instance - substitute its name in the shell
+  paths and its command prefix), in a guild you can break, and take a backup first.
 - **Snapshot before, compare after.** Every parity step compares against the
   output captured in pre-flight; without the snapshot the step is meaningless.
 - **`f` means stop and report.** A failed config-layer step is a data-integrity

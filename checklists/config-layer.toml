@@ -14,8 +14,9 @@ real restart. This checklist tests only those. Everything else is deliberately
 left to `uv run pytest`.
 
 Conventions: `discord:` commands are typed in the test guild (default prefix `,`;
-substitute the bot's prefix if it differs). `shell:` commands run on the bot host
-as the redbot user.
+substitute the bot's prefix - Apis uses `a.`). `shell:` commands run on the bot host
+as the redbot user. `Apis` in the paths is the Red instance name on this deployment;
+substitute your own test instance if it differs.
 """
 
 [[preflight]]

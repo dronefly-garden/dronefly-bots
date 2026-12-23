@@ -1,7 +1,7 @@
 name = "smoke"
 title = "Smoke: bot loads and the config layer round-trips"
 bot = "Apis"
-estimate = "5-10 min (7 steps)"
+estimate = "5-10 min (7 steps + pre-flight)"
 release = "Any dev release that does not specifically touch the config layer"
 why = """
 A fast confidence pass for routine releases. If a release touches the store,
@@ -19,6 +19,14 @@ expect = "Workspace DB line present, no CRITICAL, cog loaded."
 [[section]]
 id = "smoke"
 title = "Smoke checks"
+
+[[section.step]]
+id = "smoke.fork"
+title = "The deployed Red is the fork, and says so"
+command = "shell: journalctl -u red@Apis -n 300 | grep -E 'Red version|Ahead of upstream'"
+expect = "The startup banner reads `Red version  3.5.26 (Dronefly fork)` and `Ahead of upstream  aiohttp 3.14.5, filelock 4.3.2, Python 3.11.15`. Then `a.info` shows the same label on Red version plus an `Ahead of upstream` field."
+why_manual = "It is the fork's own banner text: only a real restart shows whether the host runs the artifact we think it does (a stale install or a PyPI Red both look identical otherwise)."
+cleanup = "None - read-only."
 
 [[section.step]]
 id = "smoke.db"

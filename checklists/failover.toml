@@ -1,7 +1,7 @@
 name = "failover"
 title = "Failover: run the bots on the standby host"
 bot = "Dronefly, Dumbo, Polistes, SeedWasp"
-estimate = "30-45 min (3 pre-flight + 15 steps)"
+estimate = "35-50 min (3 pre-flight + 16 steps)"
 release = "When the primary (bgpc, Halifax) is down or unreachable and the bots have to run elsewhere"
 why = """
 The bots are pull-based, so a failover is "restore data, bring the environment to the
@@ -45,9 +45,17 @@ write its own Red Config/DB state over the gap and make the next restore harder.
 id = "restore.data"
 title = "Every instance is restored from its newest tarball"
 command = "shell: ~/bin/restore_redbot"
-expect = "One 'Restoring <bot>: <tarball>' line per bot, and the start commands printed at the end. Note which tarball each bot used - it is the data you will have to reapply later if it is old."
+expect = "One 'Restoring <bot>: <tarball>' line per bot, and the start commands printed at the end. Note which tarball each bot used - it is the data you will have to reapply later if it is old. This restores data only; the cog code is not in the tarball (next step)."
 why_manual = "Untarring over live instance dirs is not something automation should decide; and the tarball choice is a judgement call when one is corrupt."
 cleanup = "Nothing to undo; re-running re-extracts the same tarballs."
+
+[[section.step]]
+id = "restore.cogs"
+title = "The cog code comes from the release, not from whatever this host had"
+command = "discord: ,cog list   (per instance)   then compare with the release's expected cog set"
+expect = "A backup carries data but no cog code: `create_backup` excludes `CogManager/cogs/` and `RepoManager/repos/` and records only each repo's url/name/branch, because `redbot-setup restore` reinstalls them from those repos (Red 3.5.25+). Untarring alone leaves whatever code the host already had, so either restore through `redbot-setup restore --no-prompt` or reinstall from the recorded repos before starting - otherwise the failover runs stale cogs and nothing reports it."
+why_manual = "Only the running instance can say which code it actually loaded, and reinstalling from repos depends on those repos still being reachable."
+cleanup = "None; reinstalling is idempotent per repo."
 
 [[section.step]]
 id = "restore.newest"

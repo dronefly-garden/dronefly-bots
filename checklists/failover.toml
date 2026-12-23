@@ -1,0 +1,176 @@
+name = "failover"
+title = "Failover: run the bots on the standby host"
+bot = "Dronefly, Dumbo, Polistes, SeedWasp"
+estimate = "30-45 min (3 pre-flight + 15 steps)"
+release = "When the primary (bgpc, Halifax) is down or unreachable and the bots have to run elsewhere"
+why = """
+The bots are pull-based, so a failover is "restore data, bring the environment to the
+released refs, start the unit" - there is no DNS to flip. The steps are ordered so the
+standby is proven before it is started (pre-flight), data and code are in place before a
+process can pick up a half-restored instance, and the host is only *published* as the new
+primary once it is actually serving.
+
+Background and the standing gaps live in `dronefly-monorepo/docs/tasks/hosts.md`; the
+read-only audit behind pre-flight 2 is `bin/check_standby` in this repo.
+
+Conventions: `shell:` runs on the standby host as the `redbot` user unless it says
+`sudo:`. `discord:` commands are typed in a test guild; substitute the instance's prefix
+(`a.` for Apis, `c.` for CuckooBee, `,` for the production bots).
+"""
+
+[[preflight]]
+title = "Confirm the primary is really gone"
+command = "shell: ssh -o ConnectTimeout=5 redbot@bgpc true"
+expect = "Fails. A transient network blip is not a failover: two live copies of the same bot token fight over the gateway session and both look broken. If the primary answers, stop here."
+
+[[preflight]]
+title = "The standby passes its audit"
+command = "shell: ~/dronefly-bots/bin/check_standby"
+expect = "Run from the primary if it is reachable, otherwise run the checks by hand: no FAIL lines for repos, env, service or data, and backups under 48h old. Failures here send you to 'Making the standby ready' in hosts.md first - you are not failing over, you are finishing the setup."
+
+[[preflight]]
+title = "Credentials are present"
+command = "sudo: ls -l /etc/systemd/system/red.env && sudo grep -c '_TOKEN\\|TOKEN' /etc/systemd/system/red.env"
+expect = "The file exists and is root-only. It is what the unit's EnvironmentFile points at; without it every instance exits at startup with an invalid-token error."
+
+[[section]]
+id = "restore"
+title = "1. Restore the newest data"
+why = """
+Restore before starting anything: a bot that comes up on a half-restored instance will
+write its own Red Config/DB state over the gap and make the next restore harder.
+"""
+
+[[section.step]]
+id = "restore.data"
+title = "Every instance is restored from its newest tarball"
+command = "shell: ~/bin/restore_redbot"
+expect = "One 'Restoring <bot>: <tarball>' line per bot, and the start commands printed at the end. Note which tarball each bot used - it is the data you will have to reapply later if it is old."
+why_manual = "Untarring over live instance dirs is not something automation should decide; and the tarball choice is a judgement call when one is corrupt."
+cleanup = "Nothing to undo; re-running re-extracts the same tarballs."
+
+[[section.step]]
+id = "restore.newest"
+title = "The restored data is the data you meant"
+command = "shell: ls -lt ~/.local/share/Dronefly/cogs/INatCog/ ~/.local/share/Dronefly/instance.json"
+expect = "settings.json (or, on 0.7+, workspace.db) has today's tarball date, and instance.json is present. An empty cogs/INatCog directory means the tarball was for another instance - stop and re-check."
+
+[[section]]
+id = "env"
+title = "2. Bring the environment to the released refs"
+why = """
+The restored data belongs to a *release*, not to whatever code the standby happens to
+have. From 0.7 the tarballs carry a schema-versioned SQLite workspace, and older code
+refuses it outright (`SchemaVersionError`), so this section is not optional housekeeping.
+"""
+
+[[section.step]]
+id = "env.refs"
+title = "Every checkout is on the refs production was running"
+command = "shell: for d in dronefly-monorepo dronefly dronefly-core dronefly-discord dronefly-cli dronefly-miner Red-DiscordBot; do printf '%-18s %s\\n' $d \"$(git -C ~/$d log -1 --format='%h %s')\"; done"
+expect = "Matches the release being failed over to (the release notes or the last `check_standby` output record the exact commits). A repo left on an older branch is how a failover silently runs last month's cog."
+why_manual = "Judging whether a checkout matches the release needs the release, not a script."
+
+[[section.step]]
+id = "env.sync"
+title = "The venv resolves cleanly and matches the lock"
+command = "shell: cd ~/dronefly-monorepo && ~/.local/bin/uv sync --locked"
+expect = "'Checked N packages' with no installs, or installs that complete with exit 0. A resolution error here means the checkout and the lock disagree - do not start the bots on a half-synced env."
+cleanup = "None; `uv sync` is idempotent."
+
+[[section.step]]
+id = "env.red"
+title = "Red is the version the release expects"
+command = "shell: cd ~/dronefly-monorepo && ~/.local/bin/uv run --locked python -c 'import redbot; print(redbot.__version__)'"
+expect = "The version in the release notes (3.5.26 today). Once the fork is deployed to production this must come from the fork checkout, and `,info` on the running bot reports it as the fork."
+
+[[section]]
+id = "start"
+title = "3. Start the bots and prove they serve"
+why = """
+Start one instance first. A failing token, a missing dependency or an unreadable instance
+shows up in the first minute for one bot; starting all four at once turns one error into
+four log files to read.
+"""
+
+[[section.step]]
+id = "start.unit"
+title = "The unit points at the monorepo venv and is enabled"
+command = "sudo: systemctl daemon-reload && systemctl cat red@.service | grep -F ExecStart"
+expect = "ExecStart=/home/redbot/.local/bin/uv run --directory /home/redbot/dronefly-monorepo python -O -m redbot %I --no-prompt"
+
+[[section.step]]
+id = "start.one"
+title = "Dronefly starts and stays up"
+command = "sudo: systemctl enable --now red@Dronefly"
+expect = "Active (running) after ~30s and still active a minute later; `systemctl status` shows no restart loop."
+why_manual = "Only the real gateway session proves the token, intents and network egress work from this host."
+
+[[section.step]]
+id = "start.banner"
+title = "The startup output is the expected build"
+command = "shell: journalctl -u red@Dronefly -n 80 --no-pager | grep -E 'Red version|Ahead of upstream|Privileged intents|cogs with'"
+expect = "The banner shows the expected Red version (and, on the fork, `(Dronefly fork)` with the `Ahead of upstream` row) and the privileged intents this instance is entitled to. No CRITICAL, no traceback."
+why_manual = "The banner is the cheapest proof that the artifact on this host is the artifact in the release."
+
+[[section.step]]
+id = "start.command"
+title = "A real command answers from restored data"
+command = "discord: ,user @a_known_member   then   ,place list"
+expect = "The profile renders with the expected iNat login, and the aliases from the restored tarball are there. This is the first evidence the restore was complete."
+why_manual = "Needs the live guild, the real iNat API and the restored settings at once."
+
+[[section.step]]
+id = "start.migration"
+optional = true
+title = "A pre-0.7 tarball imports once (0.7+ only)"
+command = "shell: journalctl -u red@Dronefly -n 200 --no-pager | grep -E 'Red Config migrated|workspace'"
+expect = "Exactly one 'Red Config migrated to workspace DB' line, or none if the tarball already carried a workspace DB. Then `sqlite3 -readonly ~/.local/share/Red-DiscordBot/data/Dronefly/cogs/INatCog/workspace.db 'select * from schema_meta;'` reports the current schema version."
+why_manual = "The one-time import runs against whatever the backup happened to contain; only a live start shows which case you are in."
+
+
+
+[[section]]
+id = "publish"
+title = "4. Publish this host as the primary"
+why = """
+Until now this host is a copy. Publishing means the things that pointed at the old
+primary - backups, monitoring, people - point here, and the old host is not allowed to
+come back and take over by accident.
+"""
+
+[[section.step]]
+id = "publish.backups"
+title = "Backups run here now, and not onto this host"
+command = "shell: install -m 755 ~/dronefly-bots/bin/backup_redbot ~/bin/backup_redbot && grep -n rsync ~/bin/backup_redbot"
+expect = "The installed script is the repo's (absolute $HOME/backups/redbot paths). It rsyncs to `hope.edennet` and to `atutuwej.wrweo.ca` - i.e. to itself - so drop that second line or repoint it at the old primary once it is back; otherwise the local mirror is a no-op."
+why_manual = "Choosing where the surviving copy of the data lives is a decision, not a default."
+
+[[section.step]]
+id = "publish.cron"
+title = "The daily backup is scheduled on this host"
+command = "shell: crontab -l | grep -F backup_redbot"
+expect = "The 04:00 entry exists. Copy the primary's crontab entries for the backup job (and any other redbot jobs: miner rebuild, log rotation) - the standby never needed them before."
+
+[[section.step]]
+id = "publish.rest"
+title = "The remaining instances are up"
+command = "sudo: systemctl enable --now red@Dumbo red@Polistes red@SeedWasp"
+expect = "All four active. Spot-check one command per instance, not just Dronefly."
+
+[[section.step]]
+id = "publish.monitor"
+title = "Monitoring and people point here"
+command = "shell: (whatever pages on bot outage) - confirm the new host is in it"
+expect = "Alerts name this host; the Dronefly support server and any status note say the bots moved. Slash commands re-sync on start, so allow a few minutes before believing a sync complaint."
+cleanup = "When the primary returns: fail back in the same order (restore newest data, refs, start, then republish), and do not leave both hosts enabled to start on boot."
+
+[[section]]
+id = "postflight"
+title = "5. Post-flight"
+
+[[section.step]]
+id = "postflight.review"
+title = "Record what the failover taught us"
+command = "shell: bin/run_checklist wrote reports/failover-<UTC>.md"
+expect = "Attach the report to the incident. For every note that says you had to improvise, add the automation or the doc line that removes it - hosts.md, check_standby, or this checklist. A failover that is never drilled decays back into the assumptions this checklist exists to remove."

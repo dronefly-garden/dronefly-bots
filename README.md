@@ -18,6 +18,24 @@ Results are written to `reports/<name>-<UTC>.md` (gitignored; pass `--report` to
 keep one). See [checklists/README.md](checklists/README.md) for the ground rules
 and the "automate this next" backlog.
 
+## Hosting
+
+Two hosts, and only one of them runs bots:
+
+- **primary** - `bgpc` (Halifax). Runs all four instances from
+  `/home/redbot/dronefly-monorepo` under `red@.service`, and publishes daily backups to
+  `hope.edennet` and the standby.
+- **standby** - `atutuwej.wrweo.ca`. Cold: receives the tarballs, runs nothing. Its
+  readiness is measured, not assumed:
+
+```bash
+bin/check_standby                       # read-only audit, non-zero on any gap
+bin/run_checklist checklists/failover.toml   # the runbook, if the primary is gone
+```
+
+`docs/tasks/hosts.md` in `dronefly-monorepo` records the verified state of both hosts,
+the gaps a failover has to close, and how to keep the standby current.
+
 ## Bot configurations
 
 ### Dronefly

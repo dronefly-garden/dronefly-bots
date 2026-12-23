@@ -29,6 +29,7 @@ belong here.
 | `config-layer.toml` | any release touching `inatcog` store/workspace, `dronefly-core` workspace, or the Red `settings.json` import | 30-40 min |
 | `smoke.toml` | routine dev releases that do not touch the config layer | 5-10 min |
 | `intents.toml` | any release touching `inatcog/info.json`, `inatcog/intents.py`, or the autoobs / dot_taxon / user-list notices | 10 min |
+| `failover.toml` | the primary host is gone and the bots must run on the standby | 30-45 min |
 
 The full set is not expected for every dev release. Pick by blast radius.
 

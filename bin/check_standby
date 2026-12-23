@@ -1,0 +1,297 @@
+#!/usr/bin/env python3
+"""Audit the standby host against this (primary) host. Read-only on both ends.
+
+The standby is a cold one: it receives `redbot-setup backup` tarballs daily and
+nothing else, so it drifts silently. This walks the checks that decide whether a
+failover would actually work, comparing the standby with the host you run it from,
+and exits non-zero if anything is missing or out of step.
+
+    bin/check_standby                          # audit synrg@atutuwej.wrweo.ca
+    bin/check_standby --remote synrg@other.host
+    bin/check_standby --quiet                  # failures and the summary only
+
+Checks:
+
+- **repos** - every repo production runs is present on both hosts with the same
+  origin, branch and HEAD (the standby must track what production actually runs, not
+  a preferred branch).
+- **env** - the monorepo venv's Python and the packages production resolves
+  (`Red-DiscordBot`, `aiohttp`, `filelock`, `discord.py` and the `dronefly-*` set).
+- **service** - `red@.service` exists, is enabled, and starts Red through the monorepo
+  venv rather than some other interpreter that happens to be on the box.
+- **data** - a data directory per bot, so a restore has a home.
+- **backups** - the newest tarball per bot is recent enough to be worth restoring.
+- **disk** - enough free space for the restore plus a rebuild.
+
+Nothing is written on either host, and no file content is read beyond version strings.
+"""
+
+from __future__ import annotations
+
+import argparse
+import subprocess
+import sys
+import time
+from dataclasses import dataclass, field
+from typing import Callable, List, Optional
+
+DEFAULT_REMOTE = "synrg@atutuwej.wrweo.ca"
+RUN_DIR = "/home/redbot"
+MONOREPO = f"{RUN_DIR}/dronefly-monorepo"
+REPOS = (
+    "dronefly-monorepo",
+    "dronefly",
+    "dronefly-core",
+    "dronefly-discord",
+    "dronefly-cli",
+    "dronefly-miner",
+    "Red-DiscordBot",
+    "dronefly-bots",
+)
+PACKAGES = (
+    "Red-DiscordBot",
+    "aiohttp",
+    "filelock",
+    "discord.py",
+    "dronefly-core",
+    "dronefly-discord",
+    "dronefly-miner",
+)
+BOTS = ("Dronefly", "Dumbo", "Polistes", "SeedWasp")
+MAX_BACKUP_AGE_HOURS = 48
+MIN_FREE_GIB = 20
+
+PASS, FAIL, INFO = "PASS", "FAIL", "INFO"
+
+
+@dataclass
+class Result:
+    group: str
+    name: str
+    status: str
+    detail: str = ""
+
+
+@dataclass
+class Audit:
+    remote: str
+    results: List[Result] = field(default_factory=list)
+
+    def add(self, group: str, name: str, status: str, detail: str = "") -> None:
+        self.results.append(Result(group, name, status, detail))
+
+    def sh(self, cmd: str, *, remote: bool = False, timeout: int = 30) -> Optional[str]:
+        """Run a shell command locally or over ssh; None if it could not be run."""
+        argv = ["bash", "-lc", cmd]
+        if remote:
+            argv = [
+                "ssh",
+                "-o",
+                "BatchMode=yes",
+                "-o",
+                "ConnectTimeout=5",
+                self.remote,
+                cmd,
+            ]
+        try:
+            done = subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        if done.returncode != 0:
+            return None
+        return done.stdout.strip()
+
+    def compare(self, group: str, name: str, cmd: str) -> None:
+        """Compare a command's output on both hosts."""
+        local = self.sh(cmd)
+        remote = self.sh(cmd, remote=True)
+        if local is None:
+            self.add(group, name, INFO, "not present on the primary")
+        elif remote is None:
+            self.add(group, name, FAIL, f"missing on standby (primary: {local or '?'})")
+        elif local != remote:
+            self.add(group, name, FAIL, f"primary {local or '?'} != standby {remote or '?'}")
+        else:
+            self.add(group, name, PASS, local)
+
+    def expect(
+        self,
+        group: str,
+        name: str,
+        cmd: str,
+        ok: Callable[[str], bool],
+        detail: str = "",
+    ) -> None:
+        """Assert something about the standby only."""
+        remote = self.sh(cmd, remote=True)
+        if remote is None:
+            self.add(group, name, FAIL, detail or "command failed on standby")
+        elif ok(remote):
+            self.add(group, name, PASS, remote.splitlines()[0][:100])
+        else:
+            self.add(group, name, FAIL, remote.splitlines()[0][:100] or detail)
+
+
+
+def git(*args: str) -> str:
+    """git with safe.directory, since the run dirs belong to the redbot user."""
+    return "git -c safe.directory='*' " + " ".join(args)
+
+
+def audit_repos(a: Audit) -> None:
+    for repo in REPOS:
+        path = f"{RUN_DIR}/{repo}"
+        a.compare("repos", f"{repo} origin", git("-C", path, "remote", "get-url", "origin"))
+        a.compare("repos", f"{repo} branch", git("-C", path, "branch", "--show-current"))
+        a.compare("repos", f"{repo} HEAD", git("-C", path, "rev-parse", "--short", "HEAD"))
+
+
+def audit_env(a: Audit) -> None:
+    python = (
+        f"{MONOREPO}/.venv/bin/python -c "
+        "\"import sys; print('%d.%d.%d' % sys.version_info[:3])\""
+    )
+    a.compare("env", "venv python", python)
+    probe = (
+        f"{MONOREPO}/.venv/bin/python - <<'PY'\n"
+        "from importlib.metadata import PackageNotFoundError, version\n"
+        f"for name in {PACKAGES!r}:\n"
+        "    try:\n"
+        "        print(f'{name}=={version(name)}')\n"
+        "    except PackageNotFoundError:\n"
+        "        print(f'{name}==MISSING')\n"
+        "PY"
+    )
+    local = a.sh(probe)
+    remote = a.sh(probe, remote=True)
+    if remote is None:
+        a.add("env", "packages", FAIL, "venv not usable on standby")
+        return
+    local_versions = dict(
+        line.split("==", 1) for line in (local or "").splitlines() if "==" in line
+    )
+    remote_versions = dict(line.split("==", 1) for line in remote.splitlines() if "==" in line)
+    for name in PACKAGES:
+        want = local_versions.get(name, "?")
+        got = remote_versions.get(name, "MISSING")
+        status = PASS if want == got else FAIL
+        a.add("env", name, status, f"{got}" + ("" if want == got else f" (primary {want})"))
+
+
+def audit_service(a: Audit) -> None:
+    # `systemctl show red@.service` rejects a bare template name ("neither a valid
+    # invocation ID nor unit name"), so read the unit through `cat` instead.
+    a.expect(
+        "service",
+        "red@.service installed",
+        "systemctl cat red@.service | head -n1",
+        lambda out: "red@.service" in out,
+        "no red@.service unit file",
+    )
+    a.expect(
+        "service",
+        "red@.service enabled",
+        "systemctl is-enabled red@.service || true",
+        lambda out: out.strip() in ("enabled", "indirect", "static"),
+        "unit is disabled",
+    )
+    a.expect(
+        "service",
+        "ExecStart runs the monorepo venv",
+        "systemctl cat red@.service | grep -F ExecStart",
+        lambda out: "uv run --directory" in out and MONOREPO in out,
+        "ExecStart does not go through `uv run --directory " + MONOREPO + "`",
+    )
+
+
+
+def audit_data(a: Audit) -> None:
+    for bot in BOTS:
+        a.expect(
+            "data",
+            f"{bot} data dir",
+            f"ls {RUN_DIR}/.local/share/{bot}",
+            lambda out: bool(out.strip()),
+            f"missing: {RUN_DIR}/.local/share/{bot}",
+        )
+    a.expect(
+        "data",
+        "dronefly-miner taxa.db",
+        f"stat -c '%s' {RUN_DIR}/.local/share/dronefly-miner/taxa.db 2>/dev/null",
+        lambda out: bool(out.strip()),
+        "missing: taxa.db (a failover would need a rebuild first)",
+    )
+
+
+def audit_backups(a: Audit) -> None:
+    for bot in BOTS:
+        cmd = (
+            f"find {RUN_DIR}/backups/redbot -maxdepth 1 -name 'redv3_{bot}_*.tar.gz' "
+            "-printf '%T@ %p\\n' | sort -n | tail -n1"
+        )
+        remote = a.sh(cmd, remote=True)
+        if not remote:
+            a.add("backups", f"{bot} newest", FAIL, "no backup found on standby")
+            continue
+        try:
+            stamp = float(remote.split()[0])
+        except ValueError:
+            a.add("backups", f"{bot} newest", FAIL, remote[:80])
+            continue
+        age_hours = (time.time() - stamp) / 3600
+        status = PASS if age_hours <= MAX_BACKUP_AGE_HOURS else FAIL
+        a.add(
+            "backups",
+            f"{bot} newest",
+            status,
+            f"{age_hours:.1f}h old: {remote.split()[-1].rsplit('/', 1)[-1]}",
+        )
+
+
+def audit_disk(a: Audit) -> None:
+    a.expect(
+        "disk",
+        f"free space >= {MIN_FREE_GIB} GiB",
+        "df -BG --output=avail /home | tail -n1 | tr -dc '0-9'",
+        lambda out: int(out or 0) >= MIN_FREE_GIB,
+        "not enough free space for a restore",
+    )
+
+
+def main(argv: List[str]) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--remote", default=DEFAULT_REMOTE, help="standby host to audit")
+    parser.add_argument("--quiet", action="store_true", help="only failures and the summary")
+    args = parser.parse_args(argv)
+
+    hostname = subprocess.run(["hostname"], capture_output=True, text=True, timeout=10)
+    audit = Audit(args.remote)
+    # One probe first: without it an unreachable host costs a connect timeout per
+    # check and the audit looks hung rather than failed.
+    if audit.sh("true", remote=True, timeout=20) is None:
+        print(f"standby audit: cannot reach {args.remote} over ssh - nothing checked")
+        return 2
+    for check in (audit_repos, audit_env, audit_service, audit_data, audit_backups, audit_disk):
+        check(audit)
+
+    print(f"standby audit: {args.remote}   (primary: {hostname.stdout.strip()})")
+    group = None
+    for result in audit.results:
+        if result.group != group:
+            group = result.group
+            print(f"\n{group}")
+        if args.quiet and result.status == PASS:
+            continue
+        line = f"  {result.status:4} {result.name}"
+        if result.detail:
+            line += f" - {result.detail}"
+        print(line)
+
+    passed = sum(1 for r in audit.results if r.status == PASS)
+    failed = sum(1 for r in audit.results if r.status == FAIL)
+    print(f"\nsummary: {passed} passed, {failed} failed, {len(audit.results)} checks")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

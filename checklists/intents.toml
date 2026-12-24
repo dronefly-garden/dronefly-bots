@@ -32,13 +32,13 @@ your instance name in the paths if it differs.
 
 [[preflight]]
 title = "CuckooBee is really running without the intents"
-command = "shell: journalctl -u red@CuckooBee -n 200 | grep 'privileged intent'"
-expect = "Two WARNING lines from red.dronefly.inatcog.intents, one for Guild Members and one for Message Content. These cannot be enabled on this application, so if they are missing the likely causes are that inatcog is not loaded here or the window missed startup - widen -n before concluding."
+command = "shell: grep 'privileged intent' ~/.local/share/Red-DiscordBot/data/CuckooBee/core/logs/latest.log"
+expect = "Two WARNING lines from red.dronefly.inatcog.intents, one for Guild Members and one for Message Content. These cannot be enabled on this application, so if they are missing the likely cause is that inatcog is not loaded here. latest.log is this run only, so `c.restart` (or start it with `bin/cuckoobee.sh` if it is down) and check again before concluding."
 
 [[preflight]]
 title = "Apis is really running with them"
-command = "shell: journalctl -u red@Apis -n 200 | grep -c 'privileged intent'"
-expect = "0 - no warnings. If Apis warns too it has lost the intents (e.g. it grew past the review threshold), which is an instance problem to fix, not a release result - section 3 cannot prove anything until then."
+command = "shell: grep -c 'privileged intent' ~/.local/share/Red-DiscordBot/data/Apis/core/logs/latest.log"
+expect = "0 - no warnings (latest.log is this run only: `a.restart`, or start Apis with `bin/apis.sh` if it is down). If Apis warns too it has lost the intents (e.g. it grew past the review threshold), which is an instance problem to fix, not a release result - section 3 cannot prove anything until then."
 
 [[preflight]]
 title = "Pick a throwaway channel in a guild CuckooBee is in"

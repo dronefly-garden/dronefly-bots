@@ -13,8 +13,8 @@ needs CuckooBee.
 
 [[preflight]]
 title = "Deploy and restart"
-command = "shell: journalctl -u red@Apis -n 100 | grep -E 'Workspace DB|CRITICAL'"
-expect = "Workspace DB line present, no CRITICAL, cog loaded."
+command = "shell: grep -E 'Workspace DB|CRITICAL|Loaded packages' ~/.local/share/Red-DiscordBot/data/Apis/core/logs/latest.log"
+expect = "Workspace DB line present, no CRITICAL, and `inatcog` in the Loaded packages line. latest.log is this run only (Red rotates it to previous.log on each start). Pull the release, then `,restart` if Apis is running (the restart re-executes `redbot`, so it picks up the new code) or start it with `bin/apis.sh` if it is down."
 
 [[section]]
 id = "smoke"
@@ -23,9 +23,9 @@ title = "Smoke checks"
 [[section.step]]
 id = "smoke.fork"
 title = "The deployed Red is the fork, and says so"
-command = "shell: journalctl -u red@Apis -n 300 | grep -E 'Red version|Ahead of upstream'"
-expect = "The startup banner reads `Red version  3.5.26 (Dronefly fork)` and `Ahead of upstream  aiohttp 3.14.5, filelock 4.3.2, Python 3.11.15`. Then `a.info` shows the same label on Red version plus an `Ahead of upstream` field."
-why_manual = "It is the fork's own banner text: only a real restart shows whether the host runs the artifact we think it does (a stale install or a PyPI Red both look identical otherwise)."
+command = 'shell: uv run --project ~/work/dronefly-monorepo python -c "from redbot import __version__ as v; from redbot.core._fork_info import version_label, ahead_summary; print(version_label(v)); print(ahead_summary())"'
+expect = "Prints `3.5.26 (Dronefly fork)` and `aiohttp 3.14.5, filelock 4.3.2, Python 3.11.15`. (The startup banner is printed to the console only and never reaches latest.log, so it cannot be checked from the logs.) Then `a.info` shows the same label on Red version plus an `Ahead of upstream` field."
+why_manual = "A stale install or a PyPI Red both look like the fork until you ask the environment the bot actually runs from; `a.info` then confirms the running process renders it."
 cleanup = "None - read-only."
 
 [[section.step]]
@@ -55,11 +55,11 @@ expect = "Shows the configured home (no error, no empty result)."
 [[section.step]]
 id = "smoke.persist"
 title = "A write survives a restart"
-command = "shell+discord: restart, then ,place list"
-expect = "The alias you added (or the home setting) is still there."
+command = "discord: ,restart   then, once the bot is back,   ,place list"
+expect = "The alias you added (or the home setting) is still there. `,restart` is the bot owner's command and needs no shell: `bin/apis.sh` restarts Red when it exits with code 26."
 
 [[section.step]]
 id = "smoke.logs"
 title = "No new tracebacks"
-command = "shell: journalctl -u red@Apis --since '-10 min' | grep -c Traceback"
-expect = "0"
+command = "shell: grep -c Traceback ~/.local/share/Red-DiscordBot/data/Apis/core/logs/latest.log ~/.local/share/Red-DiscordBot/data/Apis/core/logs/previous.log"
+expect = "0 for both files. `previous.log` holds the run before the restart in smoke.persist, so together they cover the whole session."

@@ -60,6 +60,18 @@ instead, which is handy for pasting into a tracker.
   privileged-intent review, and that review was deliberately never applied for. Its
   `Guild Members` and `Message Content` stay off, so the absent-intent paths get live
   coverage for free. Apis, the small release-check instance, has both.
+- **Apis and CuckooBee are console instances, not systemd units.** They run from
+  `bin/apis.sh` and `bin/cuckoobee.sh` and log to
+  `~/.local/share/Red-DiscordBot/data/<Instance>/core/logs/latest.log` (this run only;
+  `previous.log` is the run before), so their steps grep those files, never `journalctl`.
+  Only `failover.toml` uses `journalctl`, because production runs under `red@.service`.
+  The startup banner is console-only and is not in the logs; check the fork from the
+  environment instead (see `smoke.fork`).
+- **Restart and shutdown are Discord commands on those instances.** The wrapper relaunches
+  Red on `,restart` (exit 26) and stops for good on `,shutdown`, so a restart step is
+  `discord: ,restart` (typed with the instance's prefix) and never needs a shell. Use
+  `,shutdown` only when the step needs the bot *down* (editing its DB, for example), then
+  start it again with its script.
 - **Snapshot before, compare after.** Every parity step compares against the
   output captured in pre-flight; without the snapshot the step is meaningless.
 - **`f` means stop and report.** A failed config-layer step is a data-integrity

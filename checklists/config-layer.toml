@@ -15,7 +15,9 @@ left to `uv run pytest`.
 
 Conventions: `discord:` commands are typed in the test guild (default prefix `,`;
 substitute the bot's prefix - Apis uses `a.`). `shell:` commands run on the bot host
-as the redbot user. `Apis` in the paths is the Red instance name on this deployment;
+as the user that runs the instance (Apis is a development instance run from a console with
+`bin/apis.sh`; its logs are `~/.local/share/Red-DiscordBot/data/Apis/core/logs/latest.log`,
+not the journal). `Apis` in the paths is the Red instance name on this deployment;
 substitute your own test instance if it differs.
 """
 
@@ -31,8 +33,8 @@ expect = "Completes; note the newest backup path. If a workspace DB already exis
 
 [[preflight]]
 title = "Deploy and restart"
-command = "shell: journalctl -u red@Apis -n 200 | grep -E 'Workspace DB|migrated|CRITICAL'"
-expect = "One 'Workspace DB: .../data/Apis/cogs/INatCog/workspace.db' line and no CRITICAL."
+command = "shell: grep -E 'Workspace DB|migrated|Nothing to import|CRITICAL' ~/.local/share/Red-DiscordBot/data/Apis/core/logs/latest.log"
+expect = "One 'Workspace DB: .../data/Apis/cogs/INatCog/workspace.db' line, then `Red Config migrated to workspace DB` (first start with a settings.json to import) or `Nothing to import` (empty settings.json), and no CRITICAL. latest.log is this run only. Pull the release, then `,restart` if Apis is running or start it with `bin/apis.sh` if it is down."
 
 [[section]]
 id = "migration"
@@ -67,8 +69,8 @@ why_manual = "Parity with the real Red Config is exactly the property synthetic 
 [[section.step]]
 id = "migration.cookie"
 title = "A second restart does not re-import"
-command = "shell: restart, then grep the log again"
-expect = "No second 'Red Config migrated' line; ,user list is unchanged."
+command = "discord: ,restart   then   shell: grep -c 'Red Config migrated' ~/.local/share/Red-DiscordBot/data/Apis/core/logs/latest.log   then   discord: ,user list"
+expect = "The grep prints 0: the restart rotated the first run to previous.log, and this run does not import again. ,user list is unchanged."
 why_manual = "Proves the cookie is persisted in the real DB across a real process restart."
 
 [[section]]
@@ -95,7 +97,7 @@ expect = "`,user show settings home` (or `,user`) reports the new place."
 [[section.step]]
 id = "users.persist"
 title = "It survives a restart"
-command = "shell+discord: restart, then ,user show settings home"
+command = "discord: ,restart   then, once the bot is back,   ,user show settings home"
 expect = "Still the new value. This is the whole point of the DB-backed layer."
 why_manual = "Restart persistence cannot be proven in-process."
 
@@ -118,7 +120,7 @@ reach the DB and that a restart keeps the values.
 id = "guild.home"
 title = "Guild home setting writes and reads back"
 command = "discord: ,inat set home <place name or id>  then  ,inat show home"
-expect = "The new value is shown. Restart and re-check if you want the persistence proof here rather than in section 2."
+expect = "The new value is shown. `,restart` and `,inat show home` again if you want the persistence proof here rather than in section 2."
 
 [[section.step]]
 id = "guild.aliases"
@@ -209,8 +211,8 @@ bot down briefly.
 id = "failure.schema"
 optional = true
 title = "A newer-schema DB is refused, not silently used"
-setup = "Stop the bot. Copy the DB aside first."
-command = "shell: sqlite3 <db> \"update schema_meta set schema_version = 99;\"   then restart"
+setup = "`,shutdown` (the wrapper exits on it; do not use `,restart`, which brings the bot straight back). Copy the DB aside first."
+command = "shell: sqlite3 <db> \"update schema_meta set schema_version = 99;\"   then start the bot again with bin/apis.sh"
 expect = "Cog load fails loudly (SchemaVersionError in the log), or commands raise the 'workspace database failed to initialize' message. No silent empty results."
 why_manual = "Deliberately corrupting a live DB is not something automation should do."
 cleanup = "Restore the copied DB, then repeat the parity step."
@@ -219,7 +221,7 @@ cleanup = "Restore the copied DB, then repeat the parity step."
 id = "failure.import"
 optional = true
 title = "A broken settings.json surfaces instead of being swallowed"
-command = "shell: (on a throwaway instance) point the import at malformed JSON and restart"
+command = "shell: (on a throwaway instance) `,shutdown`, point the import at malformed JSON, then start it again with its wrapper script"
 expect = "CRITICAL log entry; commands raise CheckFailure rather than returning empty data."
 why_manual = "Requires a throwaway instance or a very careful restore."
 cleanup = "Restore the copy."

@@ -1,63 +1,157 @@
 #!/bin/bash
-# Checkpoint each instance's workspace DB before copying it. The DB lives inside
-# the instance's Red data dir (`data/<instance>/cogs/INatCog/workspace.db`) so
-# `redbot-setup backup` includes it, but the bots keep running during backup and
-# SQLite is in WAL mode: a checkpoint folds the WAL into the main file so the
-# copy is self-contained. (A perfect snapshot still needs the bot quiesced or the
-# sqlite3 online-backup API; this narrows the window a lot for no downtime.)
+# Back up every Red instance this account owns, then publish the set to the two mirrors.
 #
-# Paths are absolute on purpose: `uv run --directory ...` changes directory to the
-# monorepo before running the command, so a relative `backups/redbot` would write
-# the tarballs into the monorepo while the rsync below (cwd $HOME) pushed a stale
-# copy. That is exactly what happened between 2026-12-21 and 2026-12-23.
+# Discovery is driven by Red's own `~/.config/Red-DiscordBot/config.json`, NOT by a bot list:
+# that file is the authority on which instances exist and where their data lives. The layouts
+# differ - production redbot uses custom `$HOME/.local/share/<Bot>` paths, while synrg's
+# development instances use Red's default `$HOME/.local/share/Red-DiscordBot/data/<Bot>` - so a
+# hardcoded path can only be right for one of them, and a hardcoded bot list cannot work at all
+# across accounts. `Pickerel` is retired and is the only default exclusion.
+#
+# Each account gets its own backup *set*, locally and on the mirrors:
+#
+#   user      set             local set dir              mirror destination
+#   redbot    redbot          ~/backups/redbot            host:backups/redbot
+#   synrg     redbot-synrg    ~/backups/redbot-synrg      host:backups/redbot-synrg
+#
+# Every instance's SQLite workspace (if it has one) is checkpointed before its data is copied,
+# since the bots keep running while this runs: that folds the WAL into the main file.
+#
+# Paths are absolute throughout on purpose: `uv run --directory <dir>` chdirs first, and a
+# relative destination is what silently sent three days of 2026-12 backups into the monorepo
+# while the mirrors stayed frozen.
+#
+# Options:
+#   --dry-run   print discovery (instances, paths, set, targets) and change nothing
+#   --no-sync   produce local backups but do not publish
+#
+# Overrides for testing or unusual layouts: REDBOT_CONFIG, BACKUP_DIR, BACKUP_EXCLUDE,
+# BACKUP_SET, DRONEFLY_MONOREPO, UV_BIN.
 set -uo pipefail
 
-BACKUPS="$HOME/backups/redbot"
-mkdir -p "$BACKUPS"
-status=0
+say() { printf '%s\n' "$*"; }
+die() { printf 'backup_redbot: %s\n' "$*" >&2; exit 2; }
 
-$HOME/.local/bin/uv run --directory /home/redbot/dronefly-monorepo python - <<'PY' || status=1
+USER_NAME=$(id -un)
+CONFIG="${REDBOT_CONFIG:-$HOME/.config/Red-DiscordBot/config.json}"
+EXCLUDE="${BACKUP_EXCLUDE:-Pickerel}"
+BACKUP_SET="${BACKUP_SET:-$([ "$USER_NAME" = redbot ] && echo redbot || echo "redbot-$USER_NAME")}"
+BACKUPS="${BACKUP_DIR:-$HOME/backups/$BACKUP_SET}"
+UV="${UV_BIN:-$(command -v uv || true)}"
+[ -n "$UV" ] || UV="$HOME/.local/bin/uv"
+[ -x "$UV" ] || die "uv not found; set UV_BIN"
+
+# The checkout that provides `redbot-setup`; override with DRONEFLY_MONOREPO.
+MONOREPO="${DRONEFLY_MONOREPO:-}"
+if [ -z "$MONOREPO" ]; then
+    for candidate in "$HOME/dronefly-monorepo" "$HOME/work/dronefly-monorepo"; do
+        if [ -f "$candidate/pyproject.toml" ]; then
+            MONOREPO="$candidate"
+            break
+        fi
+    done
+fi
+[ -n "$MONOREPO" ] || die "no dronefly-monorepo checkout found; set DRONEFLY_MONOREPO"
+[ -r "$CONFIG" ] || die "no Red config at $CONFIG; set REDBOT_CONFIG"
+
+DRY_RUN=0
+NO_SYNC=0
+for arg in "$@"; do
+    case "$arg" in
+        --dry-run) DRY_RUN=1 ;;
+        --no-sync) NO_SYNC=1 ;;
+        -h|--help) sed -n '2,32p' "$0"; exit 0 ;;
+        *) die "unknown option: $arg" ;;
+    esac
+done
+
+# Discovery + WAL checkpoints, driven entirely by Red's own config. Human-readable
+# output goes to stderr, so the backup set below is only the instance names.
+LIST=$(mktemp) || die "mktemp failed"
+trap 'rm -f "$LIST"' EXIT
+if ! "$UV" run --directory "$MONOREPO" python - "$CONFIG" "$EXCLUDE" "$DRY_RUN" > "$LIST" <<'PY'
+import json
 import pathlib
 import sqlite3
+import sys
 
-base = pathlib.Path.home() / ".local/share/Red-DiscordBot/data"
-for instance in ("Dronefly", "Dumbo", "SeedWasp", "Polistes"):
-    db = base / instance / "cogs" / "INatCog" / "workspace.db"
-    if not db.is_file():
+config = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+exclude = {name for name in sys.argv[2].split(",") if name}
+dry_run = sys.argv[3] == "1"
+
+for name, instance in sorted(config.items()):
+    if name in exclude:
+        print(f"skip      {name}: excluded", file=sys.stderr)
         continue
-    try:
-        conn = sqlite3.connect(db, timeout=30)
-        try:
-            conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
-        finally:
-            conn.close()
-        print(f"checkpointed {db}")
-    except sqlite3.Error as exc:
-        # Never block the backup on this; report and continue.
-        print(f"checkpoint failed for {db}: {exc}")
+    data_path = pathlib.Path(instance["DATA_PATH"])
+    if not data_path.is_dir():
+        print(f"skip      {name}: no instance data at {data_path}", file=sys.stderr)
+        continue
+    # The schema-5 workspace DB lives inside the instance's data dir; checkpointing
+    # folds the WAL into the main file so the copy is self-contained.
+    db = data_path / "cogs" / "INatCog" / "workspace.db"
+    if db.is_file():
+        if dry_run:
+            print(f"would checkpoint {db}", file=sys.stderr)
+        else:
+            try:
+                conn = sqlite3.connect(db, timeout=30)
+                try:
+                    conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+                finally:
+                    conn.close()
+                print(f"checkpointed {db}", file=sys.stderr)
+            except sqlite3.Error as exc:
+                print(f"checkpoint failed: {db}: {exc}", file=sys.stderr)
+    print(name)
 PY
+then
+    die "could not read instances from $CONFIG"
+fi
+mapfile -t instances < "$LIST"
 
-for bot in Dronefly Dumbo SeedWasp Polistes; do
-    if ! $HOME/.local/bin/uv run --directory /home/redbot/dronefly-monorepo \
-        redbot-setup backup "$bot" "$BACKUPS" >/dev/null; then
-        echo "backup failed: $bot" >&2
+status=0
+if [ "${#instances[@]}" -eq 0 ]; then
+    say "nothing to back up: no instances with data in $CONFIG (excluded: $EXCLUDE)"
+fi
+
+say "set       : $BACKUP_SET (user $USER_NAME)"
+say "instances : ${instances[*]:-none}"
+if [ "$DRY_RUN" -eq 1 ]; then
+    say "local dir : $BACKUPS"
+    say "mirrors   : hope.edennet:backups/$BACKUP_SET/ atutuwej.wrweo.ca:backups/$BACKUP_SET/"
+    say "(dry run: no backups written, nothing published)"
+    exit 0
+fi
+
+mkdir -p "$BACKUPS" || die "could not create $BACKUPS"
+for instance in "${instances[@]}"; do
+    if "$UV" run --directory "$MONOREPO" \
+        redbot-setup backup "$instance" "$BACKUPS" >/dev/null; then
+        say "backed up : $instance"
+    else
+        say "backup failed: $instance"
         status=1
     fi
 done
 
-# Publish whatever we have; a mirror can be behind, but it must never be silently
-# stale, so both rsyncs report their own failure through the exit code. Refuse to
-# publish a set this run did not add to: exit codes alone proved insufficient when
-# the tarballs went to the wrong directory and rsync cheerfully mirrored old data.
-if [ -z "$(find "$BACKUPS" -maxdepth 1 -name 'redv3_*.tar.gz' -newermt '-1 hour' -print -quit)" ]; then
-    echo "backup_redbot: no tarball newer than 1 hour - refusing to publish a stale mirror" >&2
-    status=1
+if [ "$NO_SYNC" -eq 1 ]; then
+    say "(local only; nothing published)"
 else
-    rsync -a -e "ssh -p 2202" --delete "$BACKUPS/" hope.edennet:backups/redbot/ || status=1
-    rsync -a -e "ssh" --delete "$BACKUPS/" atutuwej.wrweo.ca:backups/redbot/ || status=1
+    # Publish whatever we have; a mirror can be behind, but never silently stale.
+    # Refuse to publish a set this run did not add to: exit codes alone proved
+    # insufficient when the tarballs went to the wrong directory and rsync mirrored
+    # old data while every step succeeded.
+    if [ -z "$(find "$BACKUPS" -maxdepth 1 -name 'redv3_*.tar.gz' -newermt '-1 hour' -print -quit)" ]; then
+        say "no tarball newer than 1 hour - refusing to publish a stale mirror"
+        status=1
+    else
+        rsync -a -e "ssh -p 2202" --delete "$BACKUPS/" "hope.edennet:backups/$BACKUP_SET/" || status=1
+        rsync -a -e "ssh" --delete "$BACKUPS/" "atutuwej.wrweo.ca:backups/$BACKUP_SET/" || status=1
+    fi
 fi
 
 if [ "$status" -ne 0 ]; then
-    echo "backup_redbot: one or more steps failed (see above)" >&2
+    say "backup_redbot: one or more steps failed (see above)"
 fi
 exit "$status"

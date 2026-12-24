@@ -25,15 +25,18 @@ an instance on purpose.
 The enabled path is checked on Apis, the small release-check instance that does have both
 intents, so a release cannot pass by degrading everywhere.
 
-Conventions: `discord:` commands are typed in a guild you can break. CuckooBee's prefix is
-`c.` and Apis uses `a.`. `shell:` commands run on the bot host as the redbot user; substitute
-your instance name in the paths if it differs.
+Conventions: `discord:` commands are typed in a guild you can break. Apis uses the prefix
+`a.`. **CuckooBee has no Message Content intent, so Discord delivers message text to it only in
+a DM or when the message mentions it: in a server every command must start with a mention
+(`@CuckooBee user list`), and its `c.` prefix works only in a DM** (`c.help ...` to it
+directly). The same applies to its owner. `shell:` commands run on the bot host as the user
+that runs the instance; substitute your instance name in the paths if it differs.
 """
 
 [[preflight]]
 title = "CuckooBee is really running without the intents"
 command = "shell: grep 'privileged intent' ~/.local/share/Red-DiscordBot/data/CuckooBee/core/logs/latest.log"
-expect = "Two WARNING lines from red.dronefly.inatcog.intents, one for Guild Members and one for Message Content. These cannot be enabled on this application, so if they are missing the likely cause is that inatcog is not loaded here. latest.log is this run only, so `c.restart` (or start it with `bin/cuckoobee.sh` if it is down) and check again before concluding."
+expect = "Two WARNING lines from red.dronefly.inatcog.intents, one for Guild Members and one for Message Content. These cannot be enabled on this application, so if they are missing the likely cause is that inatcog is not loaded here. latest.log is this run only, so `@CuckooBee restart` (or start it with `bin/cuckoobee.sh` if it is down) and check again before concluding."
 
 [[preflight]]
 title = "Apis is really running with them"
@@ -42,7 +45,7 @@ expect = "0 - no warnings (latest.log is this run only: `a.restart`, or start Ap
 
 [[preflight]]
 title = "Pick a throwaway channel in a guild CuckooBee is in"
-expect = "Note its prefix (`c.`) and that you can post there. CuckooBee is a development instance, so its inatcog config may be sparse; `c.inat set home <place>` first if commands complain about a missing home."
+expect = "Note that you can post there, and that CuckooBee only hears messages that mention it (see the conventions above). CuckooBee is a development instance, so its inatcog config may be sparse; `@CuckooBee inat set home <place>` first if commands complain about a missing home."
 
 
 [[section]]
@@ -57,15 +60,15 @@ would.
 [[section.step]]
 id = "disclosure.mydata"
 title = "The end user data statement discloses both intents"
-command = "discord: c.mydata 3rdparty"
+command = "discord: c.mydata 3rdparty   (in a DM to CuckooBee; in a server, `@CuckooBee mydata 3rdparty`)"
 expect = "Open the attached page and find iNatCog: the statement names Guild Members and Message Content, says what each is used for, and says the cog works without them with those features unavailable."
 why_manual = "Red loads the statement from the extension (`get_end_user_data_statement(__file__)`), so the rendering and the attachment are only real on a live bot."
 
 [[section.step]]
 id = "disclosure.help"
 title = "The feature help says the intent is needed"
-command = "discord: c.help inat set dot_taxon   then   c.help inat set autoobs server   then   c.help user list"
-expect = "Each renders its note (Message Content for the first two, Guild Members for the list) with the real prefix substituted for `[p]`."
+command = "discord: c.help inat set dot_taxon   then   c.help inat set autoobs server   then   c.help user list   (in a DM to CuckooBee; in a server, `@CuckooBee help ...`)"
+expect = "Each renders its note (Message Content for the first two, Guild Members for the list) with the real prefix substituted for `[p]`: `c.` in a DM, the mention in a server."
 
 
 [[section]]
@@ -80,26 +83,26 @@ raises, the degradation contract is broken.
 [[section.step]]
 id = "degraded.setting-still-saves"
 title = "A setting still saves, with the notice attached"
-command = "discord: c.inat set dot_taxon server on   then   c.inat show dot_taxon"
+command = "discord: @CuckooBee inat set dot_taxon server on   then   @CuckooBee inat show dot_taxon"
 expect = "The set confirms 'on' and appends the Message Content notice; the show reports it as on and repeats the notice. Nothing is refused or blocked."
 why_manual = "Confirms on a real gateway that the absent intent is reported, not enforced."
-cleanup = "c.inat set dot_taxon server off"
+cleanup = "@CuckooBee inat set dot_taxon server off"
 
 [[section.step]]
 id = "degraded.feature-inert"
 title = "The feature does nothing, quietly"
-setup = "dot_taxon on for the channel (above), and autoobs on: c.inat set autoobs server on"
-command = "discord: post .rwbl. then post an iNaturalist observation link"
-expect = "No embed for either message, no error reply, no traceback, no reaction. The messages are simply ignored."
+setup = "dot_taxon on for the channel (above), and autoobs on: @CuckooBee inat set autoobs server on"
+command = "discord: post .rwbl. then post an iNaturalist observation link   (do NOT mention the bot in either message)"
+expect = "No embed for either message, no error reply, no traceback, no reaction. The messages are simply ignored. A message that mentions the bot would be delivered with its text and so would not prove anything."
 why_manual = "With message_content off Discord delivers no message text, so this is the true absent-intent path - unreachable in-process."
-cleanup = "c.inat set autoobs server off and c.inat set dot_taxon server off"
+cleanup = "@CuckooBee inat set autoobs server off and @CuckooBee inat set dot_taxon server off"
 
 [[section.step]]
 id = "degraded.user-list"
-title = "The user list warns before it under-reports"
-command = "discord: c.user list"
-expect = "The Guild Members notice is sent as its own line before the list, and the list only contains users the bot has cached as members. Order matters: the warning arrives with the list, not after it."
-why_manual = "A partial member cache is a gateway artefact; the notice ordering is what keeps the list from looking like data loss."
+title = "The user list warns before it misreports membership"
+command = "discord: @CuckooBee user list   then compare with   a.user list   (Apis, same guild)"
+expect = "The Guild Members notice is sent as its own line before the list. The list still has every known user: the same Discord ids and iNat users as Apis's list, nothing missing. Each line is just `id is iNat user` (plus event info): no @mention and no :wave: flag, even for people who are in the server and even for you. Without the intent the member cache stays empty (addressing the bot does not fill it), so the bot cannot tell a member from a leaver and says nothing about membership rather than guess. Apis shows `id @mention is ...` for members and :wave: for people who have left. Any :wave: on CuckooBee's list is a bug. Order matters: the warning arrives with the list, not after it."
+why_manual = "A missing member cache is a gateway artefact: the only honest output is to omit the membership claim, so the notice ordering, the same-ids comparison with Apis and the absence of :wave: are what keep the list from looking like data loss or like everyone left."
 
 
 [[section]]
@@ -115,6 +118,6 @@ disabled intent.
 id = "enabled.no-false-notice"
 title = "No notices, and the feature works"
 command = "discord: a.inat show dot_taxon   then   a.inat set dot_taxon server on   then   post .rwbl. in that channel   then   a.user list"
-expect = "No intent notice on any of the four. The `.rwbl.` lookup renders and `a.user list` reports real membership."
+expect = "No intent notice on any of the four. The `.rwbl.` lookup renders and `a.user list` reports real membership: each member in the server is shown as `id @mention is ...` with no :wave: flag (:wave: appears only for someone who has really left; compare CuckooBee's list in section 2, which has neither mentions nor :wave:)."
 why_manual = "This is the half that proves the notices track intent state rather than being hardcoded."
 cleanup = "a.inat set dot_taxon server off"

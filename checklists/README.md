@@ -67,9 +67,15 @@ instead, which is handy for pasting into a tracker.
   Only `failover.toml` uses `journalctl`, because production runs under `red@.service`.
   The startup banner is console-only and is not in the logs; check the fork from the
   environment instead (see `smoke.fork`).
+- **CuckooBee only hears messages that mention it.** With no Message Content intent,
+  Discord delivers message text to it only in a DM or when the message mentions it, so in a
+  server every CuckooBee command is `@CuckooBee <command>` (its `c.` prefix works only in a
+  DM), even for the bot's owner. Never mention it in a step that must prove it ignores
+  ordinary messages.
 - **Restart and shutdown are Discord commands on those instances.** The wrapper relaunches
   Red on `,restart` (exit 26) and stops for good on `,shutdown`, so a restart step is
-  `discord: ,restart` (typed with the instance's prefix) and never needs a shell. Use
+  `discord: ,restart` (typed with the instance's prefix; on CuckooBee, `@CuckooBee restart`,
+  see below) and never needs a shell. Use
   `,shutdown` only when the step needs the bot *down* (editing its DB, for example), then
   start it again with its script.
 - **Snapshot before, compare after.** Every parity step compares against the

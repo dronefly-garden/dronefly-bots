@@ -257,7 +257,8 @@ See https://github.com/dronefly-garden/dronefly-bots/issues/1 for a more thoroug
 - **Operator:** `@SyntheticBee` on Discord (GitHub: @synrg)
 - **Public: no**
 - **Purpose:** development
-- **Prefixes:** `c.`
+- **Prefixes:** `c.` (DMs only: with no Message Content intent, in a server it hears only
+  messages that mention it, e.g. `@CuckooBee ping`)
 
 #### cogs
 

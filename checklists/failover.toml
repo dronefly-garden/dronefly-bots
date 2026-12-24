@@ -15,7 +15,8 @@ read-only audit behind pre-flight 2 is `bin/check_standby` in this repo.
 
 Conventions: `shell:` runs on the standby host as the `redbot` user unless it says
 `sudo:`. `discord:` commands are typed in a test guild; substitute the instance's prefix
-(`a.` for Apis, `c.` for CuckooBee, `,` for the production bots).
+(`a.` for Apis, `,` for the production bots; CuckooBee has no Message Content intent, so in a
+server address it with a mention instead: `@CuckooBee ping`).
 """
 
 [[preflight]]

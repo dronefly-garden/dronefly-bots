@@ -38,6 +38,27 @@ checkout** (`~/dronefly-bots/bin/`), so `git -C ~/dronefly-bots pull` is the who
 deployment for them. Do not copy them into `~/bin` by hand: that is how the installed
 backup script silently drifted ahead of the repo in December 2026.
 
+### Development instances (Apis, CuckooBee)
+
+`bin/apis.sh` and `bin/cuckoobee.sh` run the two development instances in a console, not under
+systemd. Both are one-line wrappers around `bin/run_dev_bot <Instance>`, which restarts Red when
+it exits with its restart code (26) and prints where the instance logs. Like the backup scripts,
+install them as symlinks so a `git pull` is the whole deployment:
+
+```bash
+ln -sf ~/work/dronefly-bots/bin/apis.sh ~/bin/apis.sh
+ln -sf ~/work/dronefly-bots/bin/cuckoobee.sh ~/bin/cuckoobee.sh
+```
+
+Because of the wrapper, the owner commands work with no shell: `,restart` brings the bot straight
+back (Red exits with 26 and the loop relaunches it, so a freshly pulled release is picked up), and
+`,shutdown` ends the loop for good (exit code 0), after which you start it again with the script.
+
+They log to Red's own per-instance files, **not the journal**, so the checklists read
+`~/.local/share/Red-DiscordBot/data/<Instance>/core/logs/latest.log` (this run only; Red rotates
+it to `previous.log` on each start). The startup banner (`Red version`, `Ahead of upstream`) is
+printed to the console only and never reaches those files.
+
 `docs/tasks/hosts.md` in `dronefly-monorepo` records the verified state of both hosts,
 the gaps a failover has to close, and how to keep the standby current.
 

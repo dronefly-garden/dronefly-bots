@@ -1,0 +1,65 @@
+#!/bin/bash
+# Run a development Red instance in this console (not under systemd), restarting it when it
+# asks to be restarted.
+#
+#   run_dev_bot <Instance>        e.g.  run_dev_bot Apis      or      run_dev_bot CuckooBee
+#
+# `apis.sh` and `cuckoobee.sh` are one-line wrappers around this. Production instances run
+# under `systemd/red@.service` instead and log to the journal; development instances log to
+# Red's own per-instance files, so the checklists read those:
+#
+#   <instance data path>/core/logs/latest.log     this run only (rotated to previous.log on start)
+#
+# Red exits with 26 to request a restart (`[p]restart`); any other exit code ends the loop, so
+# `[p]shutdown` and Ctrl-C really stop the bot.
+#
+# Overrides: DRONEFLY_MONOREPO (checkout providing `redbot`), REDBOT_CONFIG, UV_BIN.
+set -uo pipefail
+
+die() { printf 'run_dev_bot: %s\n' "$*" >&2; exit 2; }
+
+[ $# -eq 1 ] && [ -n "$1" ] || die "usage: run_dev_bot <Instance>"
+INSTANCE="$1"
+RESTART_CODE=26
+
+CONFIG="${REDBOT_CONFIG:-$HOME/.config/Red-DiscordBot/config.json}"
+UV="${UV_BIN:-$(command -v uv || true)}"
+[ -n "$UV" ] || UV="$HOME/.local/bin/uv"
+[ -x "$UV" ] || die "uv not found; set UV_BIN"
+
+MONOREPO="${DRONEFLY_MONOREPO:-}"
+if [ -z "$MONOREPO" ]; then
+    # Prefer the checkout next to this one (this script is usually reached through a symlink).
+    HERE="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
+    for candidate in "$HERE/../../dronefly-monorepo" "$HOME/dronefly-monorepo" \
+        "$HOME/work/dronefly-monorepo"; do
+        if [ -f "$candidate/pyproject.toml" ]; then
+            MONOREPO="$(cd "$candidate" && pwd)"
+            break
+        fi
+    done
+fi
+[ -n "$MONOREPO" ] && [ -f "$MONOREPO/pyproject.toml" ] ||
+    die "no dronefly-monorepo checkout found; set DRONEFLY_MONOREPO"
+[ -r "$CONFIG" ] || die "no Red config at $CONFIG; set REDBOT_CONFIG"
+
+# Where this instance's logs go, from Red's own config (the layout differs per account).
+LOG_DIR="$("$UV" run --directory "$MONOREPO" python -c '
+import json, sys
+inst = json.load(open(sys.argv[1])).get(sys.argv[2])
+print(inst["DATA_PATH"] + "/core/logs" if inst else "")
+' "$CONFIG" "$INSTANCE" 2>/dev/null)"
+[ -n "$LOG_DIR" ] || die "instance '$INSTANCE' is not in $CONFIG"
+
+printf 'run_dev_bot: %s from %s\nrun_dev_bot: log: %s/latest.log\n' \
+    "$INSTANCE" "$MONOREPO" "$LOG_DIR"
+
+while true; do
+    "$UV" run --directory "$MONOREPO" redbot --mentionable --dev "$INSTANCE"
+    code=$?
+    if [ "$code" -ne "$RESTART_CODE" ]; then
+        printf 'run_dev_bot: %s exited with code %s\n' "$INSTANCE" "$code"
+        exit "$code"
+    fi
+    printf 'run_dev_bot: restarting %s\n' "$INSTANCE"
+done

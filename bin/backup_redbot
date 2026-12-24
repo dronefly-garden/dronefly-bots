@@ -146,8 +146,8 @@ else
         say "no tarball newer than 1 hour - refusing to publish a stale mirror"
         status=1
     else
-        rsync -a -e "ssh -p 2202" --delete "$BACKUPS/" "hope.edennet:backups/$BACKUP_SET/" || status=1
-        rsync -a -e "ssh" --delete "$BACKUPS/" "atutuwej.wrweo.ca:backups/$BACKUP_SET/" || status=1
+        rsync -a -e "ssh -o BatchMode=yes -p 2202" --delete "$BACKUPS/" "hope.edennet:backups/$BACKUP_SET/" || status=1
+        rsync -a -e "ssh -o BatchMode=yes" --delete "$BACKUPS/" "atutuwej.wrweo.ca:backups/$BACKUP_SET/" || status=1
     fi
 fi
 

@@ -302,8 +302,8 @@ See https://github.com/dronefly-garden/dronefly-bots/issues/1 for a more thoroug
 - loaded: **botstatus**, **commandstats**, **embedutils**, **retrigger**, **serverstats**
   and **tags** (the same repos as Dronefly), plus core `downloader`, `mod` and `permissions`,
   and `inatcog` and `ebirdcog`
-- its Downloader commits differ from production's: Trusty-cogs `596f3c9c` (current `master`)
-  and AAA3A-cogs `76247729`; see the table below
+- its Downloader commits differ from production's: Trusty-cogs `596f3c9c` and AAA3A-cogs
+  `78d337c5`, both the current heads of `master` and `main`; see the table below
 
 ### CuckooBee
 
@@ -349,7 +349,7 @@ REDBOT_CONFIG=/home/redbot/.config/Red-DiscordBot/config.json \
 
 | repo (branch) | cogs | Dronefly | SeedWasp | Dumbo | Polistes | Pickerel | Apis | CuckooBee |
 |---|---|---|---|---|---|---|---|---|
-| [AAA3A-cogs](https://github.com/AAA3A-AAA3A/AAA3A-cogs) (`main`) | embedutils, calculator, dictionary, seen | `a7e2518e` | `a7e2518e` | `a7e2518e` | `a7e2518e` | | `76247729` | `5c341b6d` |
+| [AAA3A-cogs](https://github.com/AAA3A-AAA3A/AAA3A-cogs) (`main`) | embedutils, calculator, dictionary, seen | `a7e2518e` | `a7e2518e` | `a7e2518e` | `a7e2518e` | | `78d337c5` | `78d337c5` |
 | [aikaterna-cogs](https://github.com/aikaterna/aikaterna-cogs) (`v3`) | rss, timezone, seen | `fb5f7c3a` | `fb5f7c3a` | `fb5f7c3a` | | | | |
 | [Dav-Cogs](https://github.com/Dav-Git/Dav-Cogs) (`master`) | botstatus | `2ad84c8d` | `2ad84c8d` | `2ad84c8d` | | `049790c3` | `2ad84c8d` | `2ad84c8d` |
 | [Dronefly](https://github.com/dronefly-garden/dronefly) (`main`) | ebirdcog | `f3be9e70` | `f3be9e70` | | | | | |
@@ -359,7 +359,7 @@ REDBOT_CONFIG=/home/redbot/.config/Red-DiscordBot/config.json \
 | [Laggrons-Dumb-Cogs](https://github.com/laggron42/Laggrons-Dumb-Cogs) (`v3`) | say | `acdc1778` | `acdc1778` (not loaded) | `acdc1778` | | | | |
 | [PCXCogs](https://github.com/PhasecoreX/PCXCogs) (`master`) | wikipedia, remindme | | `abc3c496` | `abc3c496` | | | | |
 | [Seina-cogs](https://github.com/japandotorg/Seina-Cogs) (`main`) | tags, roleutils | `75e15516` | `75e15516` | `75e15516` | `75e15516` | | `75e15516` | `75e15516` |
-| [Trusty-cogs](https://github.com/TrustyJAID/Trusty-cogs/) (`master`) | extendedmodlog, retrigger, serverstats, welcome, roletools, starboard, weather | `6a74d625` | `d4b5b231` | `d4b5b231` | `d4b5b231` | | `596f3c9c` | `3fcb26a2` |
+| [Trusty-cogs](https://github.com/TrustyJAID/Trusty-cogs/) (`master`) | extendedmodlog, retrigger, serverstats, welcome, roletools, starboard, weather | `6a74d625` | `d4b5b231` | `d4b5b231` | `d4b5b231` | | `596f3c9c` | `596f3c9c` (`retrigger` still `3fcb26a2`) |
 | [Toxic-Cogs](https://github.com/NeuroAssassin/Toxic-Cogs) (`master`) | editor, deleter | | | `6ad4ec4a` | `6ad4ec4a` | | | |
 | [x26-Cogs](https://github.com/Twentysix26/x26-Cogs) (`master`) | defender | | | | `aa6b8bb7` | | | |
 | [palmtree5-cogs](https://github.com/palmtree5/palmtree5-cogs) (`redv3-rewrites`) | lockdown | | | | `9830fc31` | | | |

@@ -108,7 +108,8 @@ development instances run from a console.
 ### Dronefly
 
 - **Operator:** `@SyntheticBee` on Discord (GitHub: @synrg)
-- **Public:** no (but invites may be available on request)
+- **Public:** no. Invites are on request only; the default answer to a request is
+  permission to invite SeedWasp instead (see below), and only for a small server.
 - **Purpose:** use naturalist-related infosystems: iNaturalist, eBird, etc.
 - **Prefixes:** `,`
 
@@ -183,7 +184,11 @@ Also configured but owning no installed cog: the `vex-cogs` repo.
   Dronefly for the servers that invited it. Merging it onto Dronefly is deferred until well
   after 0.7 and needs a bot that is verified by Discord first (none of ours is); invites are
   limited so it stays well below 10,000 users, the point at which the irreversible
-  privileged-intents review is triggered.
+  privileged-intents review is triggered. It is where new servers go: when someone asks to add
+  Dronefly, the default is permission to invite SeedWasp only, and only for a small server,
+  checked by hand against per-server stats logged to a mods-only channel in the Dronefly
+  support server. That policy and gradual attrition from Dronefly keep both server counts low
+  enough that a merge is not urgent.
 - **Prefixes:** `w,`
 
 See https://github.com/dronefly-garden/dronefly-bots/issues/1 for the history of bringing SeedWasp to a state where it uses everything that Dronefly does, with all of it supported on discord.py 2.0.

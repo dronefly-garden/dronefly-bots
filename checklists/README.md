@@ -56,8 +56,8 @@ instead, which is handy for pasting into a tracker.
   paths and its command prefix), in a guild you can break, and take a backup first.
   The exception is `intents.toml`: privileged intents are approved per Discord
   *application*, so the degraded paths need an application that does not have them.
-  That is **CuckooBee**, and it is permanent rather than a choice: it sits in Red's
-  support server, which put it over the server count that triggers Discord's
+  That is **CuckooBee**, and it is permanent rather than a choice: it historically
+  crossed the 10,000-user line (through Red's support server), which triggers Discord's
   privileged-intent review, and that review was deliberately never applied for. Its
   `Guild Members` and `Message Content` stay off, so the absent-intent paths get live
   coverage for free. Apis, the small release-check instance, has both.

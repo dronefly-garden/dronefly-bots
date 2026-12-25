@@ -10,14 +10,24 @@ the operator on 2026-12-25:
 
 | bot | servers | members | 0.7 scope |
 |---|---|---|---|
-| Dronefly | 71 | 8,355 | the focus; the only bot through Discord's privileged-intents approval |
-| SeedWasp | 54 | 5,481 | in scope, same cogs as Dronefly; merging it onto Dronefly is deferred until well after 0.7 and needs a verified bot first |
+| Dronefly | 71 | 8,355 | the focus; the only bot that has been through Discord's privileged-intents approval |
+| SeedWasp | 54 | 5,481 | in scope, same cogs as Dronefly; merging it onto Dronefly is deferred until well after 0.7 and needs a bot that is *verified* by Discord |
 | Polistes | 7 | 5,679 | best effort only |
 | Dumbo | 7 | 4,524 | best effort only |
 | Apis, CuckooBee | - | - | the developer's own dev instances; almost no other use |
 
 Back up before touching a live instance (`bin/backup_redbot`) and prove a release on Apis
 or CuckooBee first.
+
+**Two Discord gates, which are not the same thing** (the operator's account, 2026-12-25):
+
+- **Verification** is Discord's bot verification: the bot must be team-maintained, and a
+  verified bot can be on more than 100 servers. **None of our bots is verified.**
+- **Privileged-intents approval** is triggered separately, by a bot reaching **10,000 or
+  more users**, and **cannot be undone once triggered**. Dronefly and CuckooBee both crossed
+  that line historically (neither may be over it now); Dronefly went through the review and
+  CuckooBee deliberately did not apply. Every other bot is kept well below it on purpose,
+  by watching these counts and limiting invites, so do not promote or publicly list them.
 
 ## Release checklists
 
@@ -170,8 +180,10 @@ Also configured but owning no installed cog: the `vex-cogs` repo.
 - **Public:** no
 - **Purpose:** the second Dronefly bot (54 servers, 5,481 members). It began as the test
   instance for the Red 3.5 / discord.py 2.0 migration and now carries the same cogs as
-  Dronefly for the servers that invited it. It is not verified by Discord, which is why it
-  is not simply merged onto Dronefly yet; that is deferred until well after 0.7.
+  Dronefly for the servers that invited it. Merging it onto Dronefly is deferred until well
+  after 0.7 and needs a bot that is verified by Discord first (none of ours is); invites are
+  limited so it stays well below 10,000 users, the point at which the irreversible
+  privileged-intents review is triggered.
 - **Prefixes:** `w,`
 
 See https://github.com/dronefly-garden/dronefly-bots/issues/1 for the history of bringing SeedWasp to a state where it uses everything that Dronefly does, with all of it supported on discord.py 2.0.
@@ -314,9 +326,9 @@ See https://github.com/dronefly-garden/dronefly-bots/issues/1 for the history of
 - **Run from:** a console via `bin/apis.sh`, not systemd (see above)
 
 - A small instance running `inatcog` and whatever else a release needs to check, present
-  only on the Dronefly support & dev server. Staying small is the point: it keeps the
-  optional privileged intents (`Guild Members`, `Message Content`) approved and enabled
-  without the privileged-intent review that a large bot triggers.
+  only on the Dronefly support & dev server. Staying small is the point: below 10,000 users
+  the optional privileged intents (`Guild Members`, `Message Content`) are available without
+  the privileged-intent review, which is irreversible once triggered.
 - The release checklists in [checklists/](checklists/) target it: `config-layer.toml`,
   `smoke.toml`, `cogs.toml` and the enabled half of `intents.toml`.
 
@@ -351,8 +363,8 @@ See https://github.com/dronefly-garden/dronefly-bots/issues/1 for the history of
   cog path anyway. Do not treat any of it as a design or a reference
 - misc. others as needed to do development for each of the bots above
 - its application **cannot** have the optional privileged intents (`Guild Members`,
-  `Message Content`): it was invited to Red's support server, which put it over the
-  server count that triggers Discord's privileged-intent review, and that review was
+  `Message Content`): it historically crossed the 10,000-user line (through Red's support
+  server), which triggered Discord's privileged-intent review, and that review was
   deliberately not applied for. That makes it the permanent live test bed for
   `inatcog`'s graceful degradation when the intents are absent - see
   [checklists/intents.toml](checklists/intents.toml).

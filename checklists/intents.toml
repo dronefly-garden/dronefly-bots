@@ -16,9 +16,9 @@ in-process: with `message_content` off Discord never delivers message text at al
 `members` off the member cache is partial. Privileged intents are approved per Discord
 *application*, not per guild, so this needs an application that does not have them.
 
-CuckooBee is that application, and permanently so: it sits in Red's support server, which put
-it over the server count where Discord requires privileged-intent review, and that review was
-deliberately never applied for. Its `Guild Members` and `Message Content` stay off, so the
+CuckooBee is that application, and permanently so: it historically crossed the 10,000-user line
+(through Red's support server), which triggers Discord's privileged-intent review, and that
+review was deliberately never applied for. Its `Guild Members` and `Message Content` stay off, so the
 degraded paths get live coverage on every release without anyone having to remember to break
 an instance on purpose.
 
@@ -41,7 +41,7 @@ expect = "Two WARNING lines from red.dronefly.inatcog.intents, one for Guild Mem
 [[preflight]]
 title = "Apis is really running with them"
 command = "shell: grep -c 'privileged intent' ~/.local/share/Red-DiscordBot/data/Apis/core/logs/latest.log"
-expect = "0 - no warnings (latest.log is this run only: `a.restart`, or start Apis with `bin/apis.sh` if it is down). If Apis warns too it has lost the intents (e.g. it grew past the review threshold), which is an instance problem to fix, not a release result - section 3 cannot prove anything until then."
+expect = "0 - no warnings (latest.log is this run only: `a.restart`, or start Apis with `bin/apis.sh` if it is down). If Apis warns too it has lost the intents (e.g. it reached 10,000 users, the review threshold), which is an instance problem to fix, not a release result - section 3 cannot prove anything until then."
 
 [[preflight]]
 title = "Pick a throwaway channel in a guild CuckooBee is in"

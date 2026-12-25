@@ -1,12 +1,23 @@
 # dronefly-bots
 Red DiscordBot configurations for Dronefly and associated bots
 
-**Status: pre-production.** The Dronefly project has no feature-complete release yet and one
-developer, so commits go straight to `main` with no PR step. Where this README says
-"production" it means the bots the community uses (Dronefly, SeedWasp, Dumbo and Polistes,
-running on the primary host; Pickerel is configured but disabled), not a stable release.
-The project is still being worked out and changes here may be disruptive. Back up before touching a live
-instance (`bin/backup_redbot`).
+**Status: the code is pre-production; the bots are not.** The Dronefly repos have no
+feature-complete release yet and no users beyond the developer (no support requests, and
+virtually no issues from anyone else), so commits go straight to `main` with no PR step and
+changes may be disruptive. But the bots have many end users, and "production" in this README
+means those bots running on the primary host, not a stable release. Reach, as reported by
+the operator on 2026-12-25:
+
+| bot | servers | members | 0.7 scope |
+|---|---|---|---|
+| Dronefly | 71 | 8,355 | the focus; the only bot through Discord's privileged-intents approval |
+| SeedWasp | 54 | 5,481 | in scope, same cogs as Dronefly; merging it onto Dronefly is deferred until well after 0.7 and needs a verified bot first |
+| Polistes | 7 | 5,679 | best effort only |
+| Dumbo | 7 | 4,524 | best effort only |
+| Apis, CuckooBee | - | - | the developer's own dev instances; almost no other use |
+
+Back up before touching a live instance (`bin/backup_redbot`) and prove a release on Apis
+or CuckooBee first.
 
 ## Release checklists
 
@@ -157,10 +168,13 @@ Also configured but owning no installed cog: the `vex-cogs` repo.
 
 - **Operator:** `@SyntheticBee` on Discord (GitHub: @synrg)
 - **Public:** no
-- **Purpose:** test instance for Red-DiscordBot 3.5 / discord.py 2.0 migration
+- **Purpose:** the second Dronefly bot (54 servers, 5,481 members). It began as the test
+  instance for the Red 3.5 / discord.py 2.0 migration and now carries the same cogs as
+  Dronefly for the servers that invited it. It is not verified by Discord, which is why it
+  is not simply merged onto Dronefly yet; that is deferred until well after 0.7.
 - **Prefixes:** `w,`
 
-See https://github.com/dronefly-garden/dronefly-bots/issues/1 for a more thorough accounting of work-in-progress to bring SeedWasp to a state where it uses everything that Dronefly does, with all of it supported on discord.py 2.0.
+See https://github.com/dronefly-garden/dronefly-bots/issues/1 for the history of bringing SeedWasp to a state where it uses everything that Dronefly does, with all of it supported on discord.py 2.0.
 
 #### cogs
 
@@ -293,7 +307,9 @@ See https://github.com/dronefly-garden/dronefly-bots/issues/1 for a more thoroug
 
 - **Operator:** `@SyntheticBee` on Discord (GitHub: @synrg)
 - **Public:** no
-- **Purpose:** release checks
+- **Purpose:** release checks. A personal dev instance with almost no use by anyone but the
+  operator; its config was probably copied from CuckooBee at some point and manually aligned
+  with it.
 - **Prefixes:** `a.`
 - **Run from:** a console via `bin/apis.sh`, not systemd (see above)
 
@@ -316,7 +332,9 @@ See https://github.com/dronefly-garden/dronefly-bots/issues/1 for a more thoroug
 
 - **Operator:** `@SyntheticBee` on Discord (GitHub: @synrg)
 - **Public: no**
-- **Purpose:** development
+- **Purpose:** development. The operator's personal dev bot, and the only dev instance for
+  most of its history; occasionally shown to the Red and Red cog developer communities, and
+  otherwise used by nobody else.
 - **Prefixes:** `c.` (DMs only: with no Message Content intent, in a server it hears only
   messages that mention it, e.g. `@CuckooBee ping`)
 - **Run from:** a console via `bin/cuckoobee.sh`, not systemd
@@ -327,10 +345,10 @@ See https://github.com/dronefly-garden/dronefly-bots/issues/1 for a more thoroug
   **serverstats**, **tags**), plus core `downloader`, `mod` and `permissions`, `inatcog`
   and `ebirdcog`
 - installed but **not loaded**: **calculator**, **extendedmodlog**, **fifo** and **sync**.
-  `extendedmodlog` and `sync` were installed from `Trusty-cogs-dpy2` and `fluffycogs-dpy2`,
-  which are no longer configured repos on this instance, so they cannot be updated; the
-  Downloader record of `ebirdcog` (from a `Quaggagriff` repo) is likewise stale, and it is
-  loaded from the cog path instead
+  This is **cruft from years of development, not deliberate configuration**: the Downloader
+  records for `extendedmodlog` (`Trusty-cogs-dpy2`), `sync` (`fluffycogs-dpy2`) and `ebirdcog`
+  (`Quaggagriff`) name repos that are no longer configured, and `ebirdcog` is loaded from the
+  cog path anyway. Do not treat any of it as a design or a reference
 - misc. others as needed to do development for each of the bots above
 - its application **cannot** have the optional privileged intents (`Guild Members`,
   `Message Content`): it was invited to Red's support server, which put it over the
@@ -376,11 +394,13 @@ REDBOT_CONFIG=/home/redbot/.config/Red-DiscordBot/config.json \
 | [tmerc-cogs](https://github.com/tmercswims/tmerc-cogs) (`v3`) | randimals | | | `b3a9ab5e` | | | | |
 | [SyntheticBee-cogs](https://github.com/synrg/SyntheticBee-cogs) (`main`) | wdict (not loaded) | | | `d82514ea` | | | | |
 
-CuckooBee's Downloader also records `extendedmodlog` from `Trusty-cogs-dpy2` (`3d61b256`),
-`sync` from `fluffycogs-dpy2` (`669c2a5a`) and `ebirdcog` from `Quaggagriff`. None of those
-three repos is configured there any more. `calculator`, `extendedmodlog`, `fifo` and `sync`
-are installed on CuckooBee but not loaded (`fifo` is the one in the table above). `ebirdcog`
-and `inatcog` load from the cog path (`/home/redbot/dronefly` in production), not Downloader.
+Apis and CuckooBee are the developer's own instances (see their sections), and their
+Downloader records carry years of cruft that is deliberately left out of the table: on
+CuckooBee, `extendedmodlog` from `Trusty-cogs-dpy2` (`3d61b256`), `sync` from
+`fluffycogs-dpy2` (`669c2a5a`) and `ebirdcog` from `Quaggagriff`, none of which is a
+configured repo any more. `ebirdcog` and `inatcog` load from the cog path
+(`/home/redbot/dronefly` in production), not Downloader. **Dronefly's column is the
+reference**; the dev columns just show what was last updated there.
 
 The commits are not current. Trusty-cogs `master` is `596f3c9c` (2026-12-17); Dronefly's
 `6a74d625` is from 2026-11-08 (about seven weeks behind) and SeedWasp, Dumbo and Polistes'

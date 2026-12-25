@@ -1,6 +1,6 @@
 name = "cogs"
 title = "Third-party cogs on the fork: load, respond, and keep running"
-bot = "Apis (tags, commandstats, botstatus, embedutils, retrigger, serverstats) and CuckooBee (installed but not loaded: fifo, extendedmodlog, calculator, sync - load them first, see pre-flight)"
+bot = "Apis, set up to mirror the cogs Dronefly loads (see pre-flight); CuckooBee only for the no-intent step"
 estimate = "20-30 min for the cogs on one instance, plus a day of soak"
 release = "After any Red fork rebase or Python/aiohttp bump, and before enabling a third-party cog on Dronefly"
 why = """
@@ -14,11 +14,12 @@ responds, and its background task or listener runs for a day. A cog that fails i
 place. Decide with the tree in third-party-cogs.md, in this order: drop it, move it to Dumbo,
 swap in a core Red cog, inline it into Dronefly, and only then fork the cog and carry a patch.
 
-Not covered by any step below: `welcome`, `rss`, `rssnotifier`, `say` and `timezone` are on
-production (Dronefly) but on neither dev instance, so this checklist has no steps for them.
-`bin/check_cogs Dronefly` (with `REDBOT_CONFIG` pointing at production's config) covers their
-import. For behaviour, install them on CuckooBee at the commits in the dronefly-bots README
-and add steps. Do not count the import check as a pass for them.
+**Whose cogs.** Dronefly's, and SeedWasp's, which are the same set: those bots carry the
+users that matter for 0.7 (see the README). Apis and CuckooBee are the developer's personal
+instances and their Downloader config is years of cruft, not a reference; Dumbo and Polistes
+get best effort only, so cogs that exist only there (`calculator`, `sync`, `aiart`, ...) have
+no steps here. Apis is the test bed and is first brought into line with Dronefly's cogs at
+Dronefly's commits (pre-flight), so the result says something about what Dronefly runs.
 """
 
 [[preflight]]
@@ -32,10 +33,12 @@ command = "shell: uv run --project ~/work/dronefly-monorepo python bin/check_cog
 expect = "One `cog <- repo @ commit` line per cog. Paste them into the report: Red's backup holds no cog code, so this list is the only record of what was known to work on the fork."
 
 [[preflight]]
-title = "Load the cogs CuckooBee has installed but switched off (only if you run sections 5-6)"
-command = "discord: @CuckooBee load fifo extendedmodlog calculator sync"
-expect = "Each loads, or the reply names the error: that error is a finding, write it down. `check_cogs CuckooBee` lists them as `[not loaded]` until you do. `extendedmodlog` and `sync` were installed from `Trusty-cogs-dpy2` and `fluffycogs-dpy2`, repos that are no longer configured, so they are older dpy2 forks rather than what production runs; a failure there is weak evidence about production's `extendedmodlog`, which the Polistes/Dronefly instances can supply instead."
-cleanup = "`@CuckooBee unload fifo extendedmodlog calculator sync` to put it back."
+title = "Make Apis carry the cogs Dronefly loads, at Dronefly's commits"
+setup = "Dronefly loads 14 third-party cogs. Apis already has 7 of them (six from Downloader, plus ebirdcog from the cog path). Missing on Apis: extendedmodlog, fifo, rss, rssnotifier, say, timezone, welcome. The commits are in the dronefly-bots README table (Dronefly column). Add each repo with `a.repo add <name> <url> <branch>` if Apis lacks it."
+command = "discord: a.cog installversion <repo> <commit> <cog>   for each (e.g. a.cog installversion Trusty-cogs 6a74d625 extendedmodlog welcome), then   a.load extendedmodlog fifo rss rssnotifier say timezone welcome"
+expect = "Each installs and loads, or the reply names the error: that error is a finding, write it down. `check_cogs Apis` should then list no `[not loaded]` cog and show Dronefly's commit for each. Installing may fetch new requirements; if a cog then fails to import, `a.cog reinstallreqs` is the fix to try before calling it a failure."
+why_manual = "Installation goes through Downloader in a live bot."
+cleanup = "`a.unload` and `a.cog uninstall` the added cogs to return Apis to its six."
 
 [[preflight]]
 title = "Start from a clean log"
@@ -218,46 +221,38 @@ optional = true
 [[section.step]]
 id = "modlog.settings"
 title = "extendedmodlog shows its settings"
-setup = "CuckooBee, the only dev instance with it."
-command = "discord: @CuckooBee modlog settings"
+setup = "Apis, after the pre-flight step that installs it at Dronefly's commit."
+command = "discord: a.modlog settings"
 expect = "The settings embed renders. If it errors, do not repair it: take the `drop or replace with core modlog` branch of the decision tree."
 optional = true
 
 [[section]]
 id = "fifo"
-title = "6. fifo, calculator and sync (CuckooBee)"
+title = "6. fifo (Apis)"
 why = """
 fifo is the Fox-V3 cog (upstream `master`) kept only to schedule `,ebird hybrids`, slated to
 retire with ebirdcog. It uses APScheduler, whose pins are the most likely to disagree with
 aiohttp 3.14 and newer Pythons. If it breaks, the plan is the ebird retirement instance
-(third-party-cogs.md), not a patch to a fork of fifo. It is installed but not loaded on
-CuckooBee, so load it first: `@CuckooBee load fifo`.
+(third-party-cogs.md), not a patch to a fork of fifo. Dronefly, SeedWasp and Dumbo all run it
+at `93165023`, and Apis loads it in the pre-flight step.
 """
 
 [[section.step]]
 id = "fifo.list"
 title = "fifo lists its schedules and its scheduler is alive"
-setup = "CuckooBee."
-command = "discord: @CuckooBee fifo list   then   @CuckooBee fifo wakeup"
+setup = "Apis."
+command = "discord: a.fifo list   then   a.fifo wakeup"
 expect = "The list renders; `wakeup` reports success (the scheduler task is running)."
 why_manual = "The scheduler runs inside the live event loop."
 
 [[section.step]]
 id = "fifo.fire"
 title = "A scheduled job actually fires"
-setup = "CuckooBee, a channel you can spam; a harmless command such as `ping` every minute."
-command = "discord: @CuckooBee fifo add forkcheck ping   then   @CuckooBee fifo interval forkcheck 1 minute   then wait two minutes"
-expect = "`pong` appears twice, a minute apart. If the `fifo add` syntax differs, `@CuckooBee help fifo add` has it."
+setup = "Apis, a channel you can spam; a harmless command such as `ping` every minute."
+command = "discord: a.fifo add forkcheck ping   then   a.fifo interval forkcheck 1 minute   then wait two minutes"
+expect = "`pong` appears twice, a minute apart. If the `fifo add` syntax differs, `a.help fifo add` has it."
 why_manual = "Needs real time and a real channel."
-cleanup = "`@CuckooBee fifo delete forkcheck`."
-
-[[section.step]]
-id = "calc.answer"
-title = "calculator answers"
-setup = "CuckooBee."
-command = "discord: @CuckooBee calculate 6*7"
-expect = "`42`. (`sync` is the slash-command sync helper and loads with the others; do not run it.)"
-optional = true
+cleanup = "`a.fifo delete forkcheck`."
 
 [[section]]
 id = "soak"

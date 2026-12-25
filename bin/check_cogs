@@ -80,7 +80,9 @@ def loaded_packages(core_settings: Path) -> set[str] | None:
     """Packages the instance loads at startup, or None when that cannot be read.
 
     Installed is not loaded: Downloader keeps cogs that are installed but switched off, and
-    only a loaded cog is exercised by a running bot, so the two must not be confused.
+    only a loaded cog is exercised by a running bot, so the two must not be confused. An idle
+    cog is information, not a failure: on the developer's own instances it is usually cruft
+    left from years of development, and no judgement is made about whether it should be loaded.
     """
     try:
         data = json.loads(core_settings.read_text(encoding="utf-8"))

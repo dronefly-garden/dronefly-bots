@@ -1,6 +1,13 @@
 # dronefly-bots
 Red DiscordBot configurations for Dronefly and associated bots
 
+**Status: pre-production.** The Dronefly project has no feature-complete release yet and one
+developer, so commits go straight to `main` with no PR step. Where this README says
+"production" it means the bots the community uses (Dronefly, SeedWasp, Dumbo and Polistes,
+running on the primary host; Pickerel is configured but disabled), not a stable release.
+The project is still being worked out and changes here may be disruptive. Back up before touching a live
+instance (`bin/backup_redbot`).
+
 ## Release checklists
 
 Manual checks for what the automated suites cannot reach (real `settings.json`,

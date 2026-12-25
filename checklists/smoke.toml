@@ -24,7 +24,7 @@ title = "Smoke checks"
 id = "smoke.fork"
 title = "The deployed Red is the fork, and says so"
 command = 'shell: uv run --project ~/work/dronefly-monorepo python -c "from redbot import __version__ as v; from redbot.core._fork_info import version_label, ahead_summary; print(version_label(v)); print(ahead_summary())"'
-expect = "Prints `3.5.26 (Dronefly fork)` and `aiohttp 3.14.5, filelock 4.3.2, Python 3.11.15`. (The startup banner is printed to the console only and never reaches latest.log, so it cannot be checked from the logs.) Then `a.info` shows the same label on Red version plus an `Ahead of upstream` field."
+expect = "Prints `3.5.26 (Dronefly fork)` and `aiohttp 3.14.5, filelock 4.5.1, Python 3.11.15`. (The startup banner is printed to the console only and never reaches latest.log, so it cannot be checked from the logs.) Then `a.info` shows the same label on Red version plus an `Ahead of upstream` field."
 why_manual = "A stale install or a PyPI Red both look like the fork until you ask the environment the bot actually runs from; `a.info` then confirms the running process renders it."
 cleanup = "None - read-only."
 

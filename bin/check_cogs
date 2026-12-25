@@ -1,0 +1,292 @@
+#!/usr/bin/env python3
+"""Check one Red instance's installed third-party cogs against the running fork.
+
+Everything here is automatable, so it is not a checklist step: the manual half
+(`checklists/cogs.toml`) only covers what needs a live Discord session. Run it with the
+interpreter the bots run from, so the cogs are imported against the fork:
+
+    uv run --project ~/work/dronefly-monorepo python bin/check_cogs Apis
+    uv run --project ~/work/dronefly-monorepo python bin/check_cogs CuckooBee --cog tags
+    uv run --project ~/work/dronefly-monorepo python bin/check_cogs Apis --resolve 3.12 3.13 3.14
+
+For each cog Downloader installed it reports:
+
+  * the repo and the exact commit (what to pin, since Red's backup does not hold cog code);
+  * `info.json` limits (min/max bot and Python version) against the fork and this Python;
+  * whether the module imports and has a `setup()`, with the lib folder on `sys.path`
+    *after* Red's own packages, as Red does;
+  * a watch list of Red internals the fork's upstream PRs changed (see WATCH);
+  * with `--resolve`, whether the cog's requirements resolve on other Python versions
+    (the lib folder cannot be imported on another minor version, so this is the check).
+
+Exit status: 0 when nothing is broken, 1 on an import, metadata or resolve failure.
+Watch-list hits never fail the run; they say where to look first when a cog breaks.
+
+Overrides: REDBOT_CONFIG (default ~/.config/Red-DiscordBot/config.json).
+"""
+
+from __future__ import annotations
+
+import argparse
+import importlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess  # nosec B404
+import sys
+import traceback
+import warnings
+
+# Red internals that the fork's upstream PRs (#6735/#6736/#6744) changed or that are private
+# and moved in Red 3.6. A hit is a place to look, not a failure.
+WATCH = {
+    "bot.uptime is now timezone-aware": r"\.uptime\b",
+    "naive UTC datetimes (utcnow/utcfromtimestamp, removed from newer Pythons)": (
+        r"\butcnow\(|\butcfromtimestamp\("
+    ),
+    "asyncio.iscoroutinefunction (deprecated, removed in 3.16)": (
+        r"asyncio\.iscoroutinefunction"
+    ),
+    "private cog manager / loader (rewritten in Red 3.6, PR #6693)": (
+        r"_cog_mgr|load_extension|_BotBase__|\.load_module\("
+    ),
+    # all_tasks(loop=...) is still valid; the removed form is sleep/wait/gather(..., loop=loop).
+    "asyncio loop= argument (removed)": r"(?<!all_tasks\()\bloop=(?:self\.)?(?:bot\.)?loop\b",
+}
+
+
+def instance_paths(instance: str) -> dict[str, Path]:
+    config = Path(
+        os.environ.get("REDBOT_CONFIG", "~/.config/Red-DiscordBot/config.json")
+    ).expanduser()
+    try:
+        data_path = json.loads(config.read_text(encoding="utf-8"))[instance][
+            "DATA_PATH"
+        ]
+    except (OSError, KeyError, ValueError) as exc:
+        raise SystemExit(f"check_cogs: instance {instance!r} not in {config}: {exc}")
+    cogs = Path(data_path) / "cogs"
+    return {
+        "cogs": cogs / "CogManager" / "cogs",
+        "lib": cogs / "Downloader" / "lib",
+        "settings": cogs / "Downloader" / "settings.json",
+    }
+
+
+def installed_commits(settings: Path) -> dict[str, tuple[str, str]]:
+    """module name -> (repo, commit) from Downloader's own record."""
+    try:
+        data = json.loads(settings.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    found: dict[str, tuple[str, str]] = {}
+    for scope in data.values():
+        for repo, cogs in scope.get("GLOBAL", {}).get("installed_cogs", {}).items():
+            for name, meta in cogs.items():
+                found[name] = (repo, meta.get("commit", "?"))
+    return found
+
+
+def check_metadata(info: dict, bot_version, python: tuple[int, ...]) -> list[str]:
+    from redbot import VersionInfo
+
+    problems = []
+    lo, hi = info.get("min_bot_version", "0.0.0"), info.get("max_bot_version", "0.0.0")
+    if VersionInfo.from_str(lo) > bot_version:
+        problems.append(f"needs Red >= {lo}, fork is {bot_version}")
+    if hi != "0.0.0" and VersionInfo.from_str(hi) < bot_version:
+        problems.append(f"needs Red <= {hi}, fork is {bot_version}")
+    lo_py = tuple(info.get("min_python_version", [0, 0, 0]))
+    hi_py = tuple(info.get("max_python_version", [0, 0, 0]))
+    if lo_py > python:
+        problems.append(f"needs Python >= {lo_py}, running {python}")
+    if hi_py != (0, 0, 0) and hi_py < python:
+        problems.append(f"needs Python <= {hi_py}, running {python}")
+    return problems
+
+
+def import_cog(name: str) -> tuple[str, list[str]]:
+    """Import one cog; return (status, deprecation warnings seen while importing it)."""
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        try:
+            module = importlib.import_module(name)
+            status = "ok" if callable(getattr(module, "setup", None)) else "NO setup()"
+        except Exception:  # noqa: BLE001 - report whatever the cog raises
+            traceback.print_exc(limit=5)
+            status = "IMPORT FAILED"
+    seen = sorted(
+        {
+            f"{w.category.__name__}: {str(w.message).splitlines()[0][:90]}"
+            for w in caught
+            if "Deprecat" in w.category.__name__ or "Removal" in w.category.__name__
+        }
+    )
+    return status, seen
+
+
+def watch(cog_dir: Path) -> list[str]:
+    hits = []
+    for path in sorted(cog_dir.rglob("*.py")):
+        if "locales" in path.parts or "__pycache__" in path.parts:
+            continue
+        try:
+            lines = path.read_text(encoding="utf-8").splitlines()
+        except (OSError, UnicodeDecodeError):
+            continue
+        for number, line in enumerate(lines, 1):
+            if line.lstrip().startswith("#"):
+                continue
+            for why, pattern in WATCH.items():
+                if re.search(pattern, line):
+                    hits.append(f"{path.relative_to(cog_dir.parent)}:{number}  {why}")
+    return hits
+
+
+def lib_shadows(lib: Path) -> list[str]:
+    """Packages in the Downloader lib whose version is not the one Red actually runs.
+
+    Red appends the lib folder to sys.path, so these copies are dead weight today. They become
+    live the moment something puts the folder first (that is how this tool's first draft
+    failed: every cog hit an old `discord.app_commands`), so they are worth knowing about.
+    """
+    from importlib.metadata import PackageNotFoundError, version
+
+    versions: dict[str, set[str]] = {}
+    for entry in lib.glob("*.dist-info"):
+        name, _, ver = entry.name[: -len(".dist-info")].rpartition("-")
+        if name:
+            versions.setdefault(name, set()).add(ver)
+    notes = []
+    for name, found in sorted(versions.items()):
+        try:
+            running = version(name)
+        except PackageNotFoundError:
+            continue
+        if running not in found:
+            notes.append(f"{name} {', '.join(sorted(found))} (running {running})")
+    return notes
+
+
+def resolves(requirements: list[str], python: str) -> str | None:
+    """None when the requirements resolve on `python`, else the first error line."""
+    uv = shutil.which("uv")
+    if not uv:
+        return "uv not found"
+    result = subprocess.run(  # nosec B603
+        [
+            uv,
+            "pip",
+            "compile",
+            "-",
+            "--python-version",
+            python,
+            "--quiet",
+            "--no-header",
+        ],
+        input="\n".join(requirements),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode == 0:
+        return None
+    lines = [ln.strip() for ln in result.stderr.splitlines() if ln.strip()]
+    return lines[0][:140] if lines else f"uv exited {result.returncode}"
+
+
+def select_cogs(cogs_dir: Path, wanted: list[str]) -> list[str]:
+    found = sorted(
+        p.name
+        for p in cogs_dir.iterdir()
+        if p.is_dir() and not p.name.startswith(("_", "."))
+    )
+    if not wanted:
+        return found
+    missing = sorted(set(wanted) - set(found))
+    if missing:
+        raise SystemExit(
+            f"check_cogs: not installed on this instance: {', '.join(missing)}"
+        )
+    return [n for n in found if n in wanted]
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("instance", help="Red instance name, e.g. Apis")
+    parser.add_argument(
+        "--cog", action="append", default=[], help="only this cog (repeatable)"
+    )
+    parser.add_argument(
+        "--resolve",
+        nargs="+",
+        metavar="PYVER",
+        help="check requirements on these Pythons",
+    )
+    args = parser.parse_args(argv)
+
+    import redbot
+    from redbot.core._fork_info import version_label
+
+    paths = instance_paths(args.instance)
+    if not paths["cogs"].is_dir():
+        raise SystemExit(f"check_cogs: no cogs directory at {paths['cogs']}")
+    # Red appends the Downloader lib (redbot/__main__.py), so Red's own packages win.
+    sys.path.insert(0, str(paths["cogs"]))
+    sys.path.append(str(paths["lib"]))
+
+    python = sys.version_info[:3]
+    commits = installed_commits(paths["settings"])
+    names = select_cogs(paths["cogs"], args.cog)
+    print(
+        f"{args.instance}: {version_label(redbot.__version__)}, "
+        f"Python {'.'.join(map(str, python))}"
+    )
+    print(f"{len(names)} third-party cog(s) in {paths['cogs']}")
+    shadows = lib_shadows(paths["lib"])
+    if shadows:
+        # Harmless while Red appends the lib after its own packages, so just say it exists.
+        print(
+            f"Downloader lib holds {len(shadows)} package(s) at versions Red is not running "
+            "(harmless while Red appends it to sys.path; `[p]cog reinstallreqs` rebuilds it):"
+        )
+        print("    " + ", ".join(note.split(" ", 1)[0] for note in shadows))
+    print()
+
+    failures = 0
+    for name in names:
+        repo, commit = commits.get(name, ("?", "?"))
+        print(f"{name}  <- {repo} @ {commit[:8]}")
+        try:
+            info = json.loads((paths["cogs"] / name / "info.json").read_text("utf-8"))
+        except (OSError, ValueError) as exc:
+            info = {}
+            print(f"    info.json: unreadable ({exc})")
+            failures += 1
+        for problem in check_metadata(info, redbot.version_info, python):
+            print(f"    metadata: {problem}")
+            failures += 1
+        status, deprecations = import_cog(name)
+        print(f"    import: {status}")
+        failures += status != "ok"
+        for line in deprecations[:3]:
+            print(f"    warns:  {line}")
+        for hit in watch(paths["cogs"] / name)[:8]:
+            print(f"    watch:  {hit}")
+        if args.resolve and info.get("requirements"):
+            for version in args.resolve:
+                error = resolves(info["requirements"], version)
+                print(
+                    f"    requirements on {version}: {'ok' if error is None else error}"
+                )
+                failures += error is not None
+        print()
+
+    print(f"{failures} failure(s)" if failures else "all cogs ok")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

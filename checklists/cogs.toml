@@ -1,0 +1,275 @@
+name = "cogs"
+title = "Third-party cogs on the fork: load, respond, and keep running"
+bot = "Apis (tags, commandstats, botstatus, embedutils, retrigger, serverstats) and CuckooBee (adds fifo, extendedmodlog, calculator, sync)"
+estimate = "20-30 min for the cogs on one instance, plus a day of soak"
+release = "After any Red fork rebase or Python/aiohttp bump, and before enabling a third-party cog on Dronefly"
+why = """
+`bin/check_cogs` proves what a process can prove: each installed cog imports against the fork, its
+info.json limits admit the fork, its requirements resolve on newer Pythons, and where it touches
+Red internals that the fork's upstream PRs changed. It cannot prove a cog *works*: that needs a
+live gateway, a real guild and time. That is this checklist.
+
+Each cog gets the same minimum bar (from docs/tasks/third-party-cogs.md): it loads, a command
+responds, and its background task or listener runs for a day. A cog that fails is not fixed in
+place. Decide with the tree in third-party-cogs.md, in this order: drop it, move it to Dumbo,
+swap in a core Red cog, inline it into Dronefly, and only then fork the cog and carry a patch.
+
+Not covered: `welcome`, `rss`, `rssnotifier`, `say` and `timezone` are installed on production
+but on neither dev instance. Install them on CuckooBee for the run (pin the commit production
+has), or mark their steps skipped and say so in the report. A skip is not a pass.
+"""
+
+[[preflight]]
+title = "Back up, then run the automated half on each instance you will test"
+command = "shell: bin/backup_redbot   then   uv run --project ~/work/dronefly-monorepo python bin/check_cogs Apis --resolve 3.12 3.13 3.14"
+expect = "Backup completes. check_cogs ends `all cogs ok` (exit 0); any `import:` or `metadata:` line is a failure and stops this checklist - go to the decision tree before testing by hand. `watch:` lines are not failures; read them, they are where to look first if a step below fails."
+
+[[preflight]]
+title = "Record exactly which cog commits you are testing"
+command = "shell: uv run --project ~/work/dronefly-monorepo python bin/check_cogs Apis | grep '<-'"
+expect = "One `cog <- repo @ commit` line per cog. Paste them into the report: Red's backup holds no cog code, so this list is the only record of what was known to work on the fork."
+
+[[preflight]]
+title = "Start from a clean log"
+command = "discord: a.restart   then   shell: grep -c Traceback ~/.local/share/Red-DiscordBot/data/Apis/core/logs/latest.log"
+expect = "0. Anything already in latest.log before you start is not caused by the steps below."
+
+[[section]]
+id = "load"
+title = "1. All cogs load together"
+why = """
+Importing a cog on its own is not loading it: setup() runs against the live bot, registers
+commands and listeners, and can start tasks. Ordering and shared state only show up with
+everything loaded at once, as in production.
+"""
+
+[[section.step]]
+id = "load.packages"
+title = "Every installed cog is in the Loaded packages line"
+command = "shell: grep -E 'Loaded packages|Failed to load|CRITICAL' ~/.local/share/Red-DiscordBot/data/Apis/core/logs/latest.log"
+expect = "`Loaded packages:` lists permissions, downloader, botstatus, mod, commandstats, tags, ebirdcog, serverstats, embedutils, retrigger, inatcog; no `Failed to load` and no CRITICAL."
+why_manual = "Needs the bot to have actually started against Discord."
+
+[[section.step]]
+id = "load.warnings"
+title = "No new deprecation warning comes from the fork or the cogs"
+command = "shell: grep -E 'DeprecationWarning|RemovedIn|Removal' ~/.local/share/Red-DiscordBot/data/Apis/core/logs/latest.log | cut -c1-200"
+expect = "Only the known TagScriptEngine/pyparsing ones (`oneOf`, `setParseAction`, `EmbedBlock`). A `datetime.utcnow`, `iscoroutinefunction` or `loop` warning means a cog is on a path the fork's Python PRs removed."
+why_manual = "Warnings only appear once the cog code paths run, which needs the live bot."
+
+[[section]]
+id = "tags"
+title = "2. tags (Seina-cogs) - the one we are most attached to"
+why = """
+Participants rely on `,tags` as custom commands (see the participants guide), and it is the
+heaviest cog here: AdvancedTagScriptEngine, wtforms, a command processor that re-dispatches
+messages. Run it first; if it is broken, the rest of the plan changes.
+"""
+
+[[section.step]]
+id = "tags.list"
+title = "Existing tags survive the fork"
+command = "discord: a.tags"
+expect = "The tag list renders with the tags you had before the rebase; no `Traceback` in latest.log."
+why_manual = "Tag data lives in the cog's Config; only a real run shows it still loads."
+
+[[section.step]]
+id = "tags.add-run"
+title = "A tag can be created, invoked and removed"
+setup = "Use a throwaway name; needs Manage Server."
+command = "discord: a.tag add fork-smoke Hello {user}   then   a.fork-smoke   then   a.tag remove fork-smoke"
+expect = "The invocation replies `Hello <your name>`, so TagScript parsed and the processor listener dispatched it; the remove succeeds."
+cleanup = "`a.tag remove fork-smoke` if the step failed halfway."
+
+[[section.step]]
+id = "tags.embed"
+title = "A tag with an embed block still sends"
+command = "discord: a.tag add fork-embed {embed(title):Fork check}   then   a.fork-embed"
+expect = "An embed titled `Fork check`. (EmbedBlock is the one TagScriptEngine already warns is scheduled for removal - if a TagScriptEngine upgrade breaks this, that is why.)"
+cleanup = "`a.tag remove fork-embed`."
+
+[[section]]
+id = "stats"
+title = "3. commandstats and serverstats"
+why = """
+commandstats imports pandas and counts every completed command; inatcog dispatches
+`commandstats_action` events into it, so this also proves the event bridge. serverstats is the
+cog that reads private Red internals (`bot.uptime`, `_cog_mgr`), which is exactly what the fork's
+upstream PRs touched, so `botstats` is the highest-value single command in this checklist.
+"""
+
+[[section.step]]
+id = "stats.cmd"
+title = "commandstats counts a command and renders a table"
+command = "discord: a.ping   then   a.cmd session"
+expect = "A table that includes `ping`; no pandas or tabulate error."
+why_manual = "The listener only fires for real command completions."
+
+[[section.step]]
+id = "stats.csv"
+title = "commandstats can build its DataFrame export"
+command = "discord: a.cmd csv"
+expect = "A CSV file is attached (this is the pandas path, and pandas is at 3.1.1 on the fork)."
+
+[[section.step]]
+id = "stats.action"
+title = "inatcog reaction events reach commandstats"
+setup = "Apis, a guild with the reaction buttons enabled."
+command = "discord: a.taxon <any taxon>, press one of the taxonomy/self/user/home/place buttons   then   a.cmd session"
+expect = "A `react ...` row is counted."
+why_manual = "Needs a real reaction on a real message."
+
+[[section.step]]
+id = "stats.botstats"
+title = "serverstats botstats still reads uptime and the cog paths"
+command = "discord: a.botstats"
+expect = "An embed with servers, members, `up since` and a relative uptime that is sane (minutes, not 'in 5 hours' or a negative). A wrong relative time means `bot.uptime` changed timezone under the cog."
+why_manual = "`bot.uptime` became a timezone-aware datetime in the fork (upstream #6744); the cog formats it directly."
+
+[[section.step]]
+id = "stats.guild"
+title = "serverstats guild and channel reports"
+command = "discord: a.serverstats   then   a.channelstats"
+expect = "Both render without a traceback."
+optional = true
+
+
+
+[[section]]
+id = "status"
+title = "4. botstatus and embedutils"
+
+[[section.step]]
+id = "status.set"
+title = "botstatus sets a status and it is the one Discord shows"
+setup = "Owner only."
+command = "discord: a.botstatus playing online fork check"
+expect = "The bot's presence reads `Playing fork check`."
+why_manual = "Presence is only visible in a Discord client."
+cleanup = "`a.botstatus clear`."
+
+[[section.step]]
+id = "status.loop"
+title = "botstatus re-applies its status after a restart"
+setup = "Leave the status from the previous step set; do not clear it yet."
+command = "discord: a.restart   then wait for the bot to come back"
+expect = "The same status is back, with no `Traceback` in latest.log (it uses tasks.loop and a startup task)."
+why_manual = "Needs a real restart and the gateway presence."
+cleanup = "`a.botstatus clear`."
+
+[[section.step]]
+id = "status.embed"
+title = "embedutils posts an embed"
+setup = "Needs Manage Messages. embedutils is the AAA3A cog; `embed` is a hybrid group."
+command = "discord: a.embed #here 0x2f8f4e Fork check A short description"
+expect = "An embed titled `Fork check` is posted in the channel."
+why_manual = "Embed rendering is only visible in a client."
+
+[[section.step]]
+id = "status.stored"
+title = "Stored global embeds still list and post"
+setup = "Owner only. Stored embeds are what `bonapkey` and `mapkey` use for participants. The installed cog is AAA3A's, so the syntax is `embed list True` / `embed post True <name>`, not Phen's `embed global list` / `embed show` that the README and the participants guide still describe."
+command = "discord: a.embed list True   then   a.embed post True <name from the list>"
+expect = "The list shows the keys production relies on (`bonapkey`, `mapkey`) if this instance has them; `post` sends the embed."
+optional = true
+
+[[section]]
+id = "retrigger"
+title = "5. retrigger and extendedmodlog (Trusty-cogs)"
+why = """
+retrigger installs a listener that reads every message's text, so it is the cog most sensitive
+to the Message Content intent: test it on Apis (intent on) and note the CuckooBee result
+separately. extendedmodlog is a candidate to drop for core modlog, so a failure there argues for
+dropping it, not for repairing it.
+"""
+
+[[section.step]]
+id = "retrigger.text"
+title = "A text trigger fires on a matching message"
+setup = "Apis, which has Message Content. Needs Manage Messages."
+command = "discord: a.retrigger text forkcheck forkcheck-word pong   then send a message containing  forkcheck-word"
+expect = "The bot replies `pong`."
+why_manual = "Needs the gateway delivering message text."
+cleanup = "`a.retrigger remove forkcheck`."
+
+[[section.step]]
+id = "retrigger.remove"
+title = "retrigger lists and removes the trigger"
+command = "discord: a.retrigger list   then   a.retrigger remove forkcheck"
+expect = "The trigger is listed, then removed; no traceback."
+
+[[section.step]]
+id = "retrigger.cuckoobee"
+title = "retrigger degrades quietly without Message Content"
+setup = "CuckooBee, in a server."
+command = "discord: @CuckooBee retrigger list"
+expect = "The command works, and ordinary text never triggers anything (the bot never receives it). No errors in latest.log."
+why_manual = "The no-intent behaviour is a gateway fact."
+optional = true
+
+[[section.step]]
+id = "modlog.settings"
+title = "extendedmodlog shows its settings"
+setup = "CuckooBee, the only dev instance with it."
+command = "discord: @CuckooBee modlog settings"
+expect = "The settings embed renders. If it errors, do not repair it: take the `drop or replace with core modlog` branch of the decision tree."
+optional = true
+
+[[section]]
+id = "fifo"
+title = "6. fifo, calculator and sync (CuckooBee)"
+why = """
+fifo is the Fox-V3 cog we run from our own PR branch, kept only to schedule `,ebird hybrids` and
+slated to retire with ebirdcog. It uses APScheduler, whose pins are the most likely to disagree
+with aiohttp 3.14 and newer Pythons. If it breaks, the plan is the ebird retirement instance
+(third-party-cogs.md), not a patch to our fork of fifo.
+"""
+
+[[section.step]]
+id = "fifo.list"
+title = "fifo lists its schedules and its scheduler is alive"
+setup = "CuckooBee."
+command = "discord: @CuckooBee fifo list   then   @CuckooBee fifo wakeup"
+expect = "The list renders; `wakeup` reports success (the scheduler task is running)."
+why_manual = "The scheduler runs inside the live event loop."
+
+[[section.step]]
+id = "fifo.fire"
+title = "A scheduled job actually fires"
+setup = "CuckooBee, a channel you can spam; a harmless command such as `ping` every minute."
+command = "discord: @CuckooBee fifo add forkcheck ping   then   @CuckooBee fifo interval forkcheck 1 minute   then wait two minutes"
+expect = "`pong` appears twice, a minute apart. If the `fifo add` syntax differs, `@CuckooBee help fifo add` has it."
+why_manual = "Needs real time and a real channel."
+cleanup = "`@CuckooBee fifo delete forkcheck`."
+
+[[section.step]]
+id = "calc.answer"
+title = "calculator answers"
+setup = "CuckooBee."
+command = "discord: @CuckooBee calculate 6*7"
+expect = "`42`. (`sync` is the slash-command sync helper and loads with the others; do not run it.)"
+optional = true
+
+[[section]]
+id = "soak"
+title = "7. Soak, then decide"
+why = """
+Background tasks (botstatus's loop, commandstats's loop, fifo's scheduler, retrigger's 120 s task)
+only show a fault when they run for a while. Leave the instance up for a day, then read the log.
+"""
+
+[[section.step]]
+id = "soak.log"
+title = "A day later: no tracebacks and no task errors"
+setup = "At least 24 hours after the restart in pre-flight, with the instance left running."
+command = "shell: grep -c Traceback ~/.local/share/Red-DiscordBot/data/Apis/core/logs/latest.log   then   grep -iE 'task exception|never retrieved|was destroyed' ~/.local/share/Red-DiscordBot/data/Apis/core/logs/latest.log"
+expect = "0 tracebacks, and no `Task exception was never retrieved` or `Task was destroyed but it is pending`."
+why_manual = "Needs elapsed time on a live bot."
+
+[[section.step]]
+id = "soak.decide"
+title = "Every failure has a disposition"
+command = "shell: (none) - write each failing cog and the branch taken into the report note"
+expect = "For each failure one of, in the order of third-party-cogs.md: drop it; move it to Dumbo; swap in a core Red cog; inline it into Dronefly; or fork the cog and carry a patch. A forked cog is the last resort: it is a repo we then own, pinned by commit in the dronefly-bots README, and it needs its own entry in third-party-cogs.md."
+why_manual = "A judgement, not a measurement."
+

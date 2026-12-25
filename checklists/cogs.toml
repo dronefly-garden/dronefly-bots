@@ -1,6 +1,6 @@
 name = "cogs"
 title = "Third-party cogs on the fork: load, respond, and keep running"
-bot = "Apis (tags, commandstats, botstatus, embedutils, retrigger, serverstats) and CuckooBee (adds fifo, extendedmodlog, calculator, sync)"
+bot = "Apis (tags, commandstats, botstatus, embedutils, retrigger, serverstats) and CuckooBee (installed but not loaded: fifo, extendedmodlog, calculator, sync - load them first, see pre-flight)"
 estimate = "20-30 min for the cogs on one instance, plus a day of soak"
 release = "After any Red fork rebase or Python/aiohttp bump, and before enabling a third-party cog on Dronefly"
 why = """
@@ -14,9 +14,11 @@ responds, and its background task or listener runs for a day. A cog that fails i
 place. Decide with the tree in third-party-cogs.md, in this order: drop it, move it to Dumbo,
 swap in a core Red cog, inline it into Dronefly, and only then fork the cog and carry a patch.
 
-Not covered: `welcome`, `rss`, `rssnotifier`, `say` and `timezone` are installed on production
-but on neither dev instance. Install them on CuckooBee for the run (pin the commit production
-has), or mark their steps skipped and say so in the report. A skip is not a pass.
+Not covered by any step below: `welcome`, `rss`, `rssnotifier`, `say` and `timezone` are on
+production (Dronefly) but on neither dev instance, so this checklist has no steps for them.
+`bin/check_cogs Dronefly` (with `REDBOT_CONFIG` pointing at production's config) covers their
+import. For behaviour, install them on CuckooBee at the commits in the dronefly-bots README
+and add steps. Do not count the import check as a pass for them.
 """
 
 [[preflight]]
@@ -28,6 +30,12 @@ expect = "Backup completes. check_cogs ends `all cogs ok` (exit 0); any `import:
 title = "Record exactly which cog commits you are testing"
 command = "shell: uv run --project ~/work/dronefly-monorepo python bin/check_cogs Apis | grep '<-'"
 expect = "One `cog <- repo @ commit` line per cog. Paste them into the report: Red's backup holds no cog code, so this list is the only record of what was known to work on the fork."
+
+[[preflight]]
+title = "Load the cogs CuckooBee has installed but switched off (only if you run sections 5-6)"
+command = "discord: @CuckooBee load fifo extendedmodlog calculator sync"
+expect = "Each loads, or the reply names the error: that error is a finding, write it down. `check_cogs CuckooBee` lists them as `[not loaded]` until you do. `extendedmodlog` and `sync` were installed from `Trusty-cogs-dpy2` and `fluffycogs-dpy2`, repos that are no longer configured, so they are older dpy2 forks rather than what production runs; a failure there is weak evidence about production's `extendedmodlog`, which the Polistes/Dronefly instances can supply instead."
+cleanup = "`@CuckooBee unload fifo extendedmodlog calculator sync` to put it back."
 
 [[preflight]]
 title = "Start from a clean log"
@@ -219,10 +227,11 @@ optional = true
 id = "fifo"
 title = "6. fifo, calculator and sync (CuckooBee)"
 why = """
-fifo is the Fox-V3 cog we run from our own PR branch, kept only to schedule `,ebird hybrids` and
-slated to retire with ebirdcog. It uses APScheduler, whose pins are the most likely to disagree
-with aiohttp 3.14 and newer Pythons. If it breaks, the plan is the ebird retirement instance
-(third-party-cogs.md), not a patch to our fork of fifo.
+fifo is the Fox-V3 cog (upstream `master`) kept only to schedule `,ebird hybrids`, slated to
+retire with ebirdcog. It uses APScheduler, whose pins are the most likely to disagree with
+aiohttp 3.14 and newer Pythons. If it breaks, the plan is the ebird retirement instance
+(third-party-cogs.md), not a patch to a fork of fifo. It is installed but not loaded on
+CuckooBee, so load it first: `@CuckooBee load fifo`.
 """
 
 [[section.step]]

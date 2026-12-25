@@ -11,8 +11,12 @@ the release's blast radius:
 bin/run_checklist checklists/config-layer.toml          # config/workspace changes
 bin/run_checklist checklists/smoke.toml                 # routine dev releases
 bin/run_checklist checklists/intents.toml               # optional privileged intents (needs CuckooBee)
+bin/run_checklist checklists/cogs.toml                  # third-party cogs on the Red fork
 bin/run_checklist --print checklists/config-layer.toml  # markdown, for a tracker
 ```
+
+`bin/check_cogs <Instance>` is the automated half of `cogs.toml`: it imports every
+Downloader-installed cog against the running fork and prints each cog's repo and exact commit.
 
 Results are written to `reports/<name>-<UTC>.md` (gitignored; pass `--report` to
 keep one). See [checklists/README.md](checklists/README.md) for the ground rules
@@ -64,6 +68,15 @@ the gaps a failover has to close, and how to keep the standby current.
 
 ## Bot configurations
 
+The cog lists below were checked against each instance's own `core/settings.json` (what it
+loads) and `cogs/Downloader/settings.json` (what is installed, and at which commit) on
+2026-12-25. The commits are in [Cog repos and commits](#cog-repos-and-commits). Anything
+installed but **not loaded** is called out, because the two are easy to confuse.
+
+Four instances run under `red@.service` on the primary: Dronefly, SeedWasp, Dumbo and
+Polistes. Pickerel is configured but its service is disabled. Apis and CuckooBee are
+development instances run from a console.
+
 ### Dronefly
 
 - **Operator:** `@SyntheticBee` on Discord (GitHub: @synrg)
@@ -74,21 +87,31 @@ the gaps a failover has to close, and how to keep the standby current.
 #### cogs
 
 - **botstatus** repo: Dav-Cogs https://github.com/Dav-Git/Dav-Cogs
-- **cleanup** core (requires Manage Messages permission)
     - to persistently set the bot status: `,botstatus playing online ,help for help`
+- **cleanup** core (requires Manage Messages permission)
 - **commandstats** repo: Flare-Cogs https://github.com/flaree/Flare-Cogs
+    - `,cmd` for usage counts (owner only)
+    - `inatcog` dispatches `commandstats_action` events for `,taxon` display reaction buttons:
+        - `react taxonomy`, `react self`, `react user`, `react home`, `react place`
+    - these reactions are counted in `,cmd` output
 - **downloader** core
 - **ebirdcog** repo: Dronefly https://github.com/dronefly-garden/dronefly
-- **embedutils** repo: phen-cogs https://github.com/phenom4n4n/phen-cogs
-    - `,embed global list` for global embeds and `,embed show` to show
-    - `bonapkey` and `mapkey` show keys for bonap and iNat maps, respectively
+    - discontinued, kept frozen
+- **embedutils** repo: AAA3A-cogs https://github.com/AAA3A-AAA3A/AAA3A-cogs
+    - `,embed list True` lists the global stored embeds; `,embed post True <name>` posts one
+    - `bonapkey` and `mapkey` are global stored embeds holding the keys for bonap and iNat
+      maps; the `,bonapkey` and `,mapkey` commands are global tags that run
+      `embed post True bonapkey` and `embed post True mapkey`
+    - this replaced Phen's embedutils (`,embed global list`, `,embed show`)
 - **extendedmodlog** repo: Trusty-cogs https://github.com/TrustyJAID/Trusty-cogs/
     - shunt command logging to a specific mods-only channel
-- **fifo** repo: Fox-V3 https://github.com/bobloy/Fox-V3
-    - currently installed from my PR supporting red 3.5:
-      https://github.com/synrg/Fox-V3 PR-fifo-firstmessage-red3.4+3.5
+- **fifo** repo: Fox-V3 https://github.com/Bobloy/Fox-V3
+    - installed from upstream `master`. It used to be my PR supporting Red 3.5, which upstream
+      merged in June 2023 (Bobloy/Fox-V3#211), so the PR branch is no longer needed
     - on selected servers to schedule detailed `,ebird hybrids` command execution in a specific channel for a specific location
 - **inatcog** repo: Dronefly https://github.com/dronefly-garden/dronefly
+    - loaded from the checkout at `/home/redbot/dronefly`, which is one of Red's cog paths; it
+      is not installed by Downloader
     - configured by:
         - admins: `,inat set`
         - member managers: `,user add`
@@ -104,22 +127,24 @@ the gaps a failover has to close, and how to keep the standby current.
         - `,rss add benarmstrong #bot-testing https://www.inaturalist.org/journal/benarmstrong.atom`
         - `,rss add fly-guide #bot-testing https://www.inaturalist.org/projects/flies-of-the-us-and-canada/journal.atom`
     - `,rss list` to list configuration
-- **rssnotifier** repo: JackCogs https://github.com/jack1142/JackCogs
+- **rssnotifier** repo: JackCogs https://github.com/Jackenmen/JackCogs
     - can be used to ping a specific role when a feed is updated, e.g.
         - `,rssnotifier addroles fly-guide #bot-testing FliNat`
-- **say** repo: Laggrons-Dumb-Cogs https://github.com/retke/Laggrons-Dumb-Cogs
-    - currently installed from Laggron's `dpy2.0` branch to support red 3.5
+- **say** repo: Laggrons-Dumb-Cogs https://github.com/laggron42/Laggrons-Dumb-Cogs
+    - installed from the `v3` branch (not `dpy2.0`, as this README used to say)
     - can be used to make Dronefly "speak" in another channel, e.g.
         - `,say #chat Feed me.`
 - **serverstats** repo: Trusty-cogs https://github.com/TrustyJAID/Trusty-cogs/
-    - `inatcog` dispatches `commandstats_action` events for `,taxon` display reaction buttons:
-        - `react taxonomy`, `react self`, `react user`, `react home`, `react place`
-    - these reactions are counted in `,cmd` output (owner only)
-- **tags** repo: phen-cogs https://github.com/phenom4n4n/phen-cogs
+    - bot and server statistics, e.g. `,botstats`
+- **tags** repo: Seina-cogs https://github.com/japandotorg/Seina-Cogs
     - `,tags` to show all tags
     - see: https://dronefly.readthedocs.io/en/latest/guide_for_participants.html#dronefly-custom-commands
+- **timezone** repo: aikaterna-cogs https://github.com/aikaterna/aikaterna-cogs
+    - `,time me` to show or set your time zone; `,time compare <user>` to compare with theirs
 - **welcome** repo: Trusty-cogs https://github.com/TrustyJAID/Trusty-cogs/
     - see `,help welcomeset` for help setting up
+
+Also configured but owning no installed cog: the `vex-cogs` repo.
 
 ### SeedWasp
 
@@ -132,10 +157,14 @@ See https://github.com/dronefly-garden/dronefly-bots/issues/1 for a more thoroug
 
 #### cogs
 
-- every cog that is on Dronefly is also on SeedWasp from the same repos.
-- additionally, SeedWasp has `weather` and `wikipedia`
-    - a perk for servers that have invited this instance instead of Dronefly
-    - see Dumbo's cogs for details
+- the same cogs from the same repos as Dronefly, with these differences:
+    - **say** is installed but **not loaded**
+    - additionally **wikipedia** repo: PCXCogs https://github.com/PhasecoreX/PCXCogs (a perk for
+      servers that have invited this instance instead of Dronefly; see Dumbo's cogs for details)
+    - SeedWasp does **not** have `weather`
+    - Trusty-cogs is at an **older** commit than Dronefly's (`d4b5b231`, 2026-10-23, against
+      `6a74d625`, 2026-11-08), so `extendedmodlog`, `retrigger`, `serverstats` and `welcome` are
+      not the same version as on Dronefly
 
 ### Dumbo
 
@@ -146,24 +175,28 @@ See https://github.com/dronefly-garden/dronefly-bots/issues/1 for a more thoroug
 
 #### cogs
 
-- selected cogs that are also on Dronefly or SeedWasp (same versions):
+- cogs shared with Dronefly or SeedWasp, from the same repos at the same commits (Trusty-cogs
+  is at `d4b5b231`, as on SeedWasp):
   `botstatus cleanup commandstats downloader embedutils extendedmodlog`
-  `fifo modlog permissions retrigger say serverstats tags weather`    
-- plus additional cogs listed below
+  `fifo modlog permissions retrigger say serverstats tags timezone`
+- plus additional cogs listed below, including `weather`, which only Dumbo has
 - **aiart** repo: kaogurai-cogs https://github.com/kaogurai/cogs
     - whole cog is disabled by default
     - currently in evaluation on one server, on which many commands are disabled because they didn't produce useful results, or else produced largely nsfw images
+- **calculator** repo: AAA3A-cogs https://github.com/AAA3A-AAA3A/AAA3A-cogs
+    - `-calculate` (alias `-calc`) to perform basic math calculations
+    - replaced `simplecalculator` from phen-cogs
 - **converters** repo: predacogs https://github.com/PredaaA/predacogs
     - numerous conversions provided via `-conv` command, e.g.
         - `-conv c f 0` to convert 0C to 32F
         - `-conv c f 32` to convert 32F to 0C
-- **dictionary** repo: aikaterna-cogs https://github.com/aikaterna/aikaterna-cogs
-    - `-define` command providing basic dictionary lookup
+- **dictionary** repo: AAA3A-cogs https://github.com/AAA3A-AAA3A/AAA3A-cogs
+    - `-dictionary` (alias `-define`) command providing basic dictionary lookup
+    - replaced `dictionary` from aikaterna-cogs
 - **editor** repo: Toxic-Cogs https://github.com/NeuroAssassin/Toxic-Cogs
     - `-editmessage` command to edit a message the bot sent
-- **firstmessage** repo: Fox-V3 https://github.com/bobloy/Fox-V3
-    - currently installed from my PR supporting red 3.5:
-      https://github.com/synrg/Fox-V3 PR-fifo-firstmessage-red3.4+3.5
+- **firstmessage** repo: Fox-V3 https://github.com/Bobloy/Fox-V3
+    - installed from upstream `master`; my Red 3.5 PR was merged in 2023
 - **general** core
     - various toy or useful commands
     - `-help General` for a list of all commands
@@ -174,19 +207,19 @@ See https://github.com/dronefly-garden/dronefly-bots/issues/1 for a more thoroug
     - `-remindme` to send user a reminder relative to the current time
 - **seen** repo: aikaterna-cogs https://github.com/aikaterna/aikaterna-cogs
     - `-seen <user>` to report when they were last seen in chat
-- **simplecalculator** repo: phen-cogs https://github.com/phenom4n4n/phen-cogs
-   - `-calc` to perform basic math calculations
-- **timezone** repo: aikaterna-cogs https://github.com/aikaterna/aikaterna-cogs
-   - `-time me` to show or set your current time zone
-   - `-time compare <user>` to compare your time to another user's time in their time zone
+- **starboard** repo: Trusty-cogs https://github.com/TrustyJAID/Trusty-cogs/
+- **timestamps** repo: kreusada-cogs https://github.com/Kreusada/Kreusada-Cogs
+    - `-timestamp` (alias `-timestamps`) to produce a Discord timestamp
 - **trivia** core
-   - set up on `#trivia` channel in iNat Discord server; instructions are pinned
+    - set up on `#trivia` channel in iNat Discord server; instructions are pinned
 - **weather** repo: Trusty-cogs https://github.com/TrustyJAID/Trusty-cogs/
-   - `-weather` (alias `-we`) provides crowdsourced weather current conditions and forecasts from openweathermap.org
-   - registered with Ben's API key, providing up to 1,000 weather API calls per day free and up to $1.50 per day for an additional 1K calls to a max of 2K
-   - we don't expect to ever have to dip into the paid limit - if we're wrong about that, we may have to reevaluate offering this one
+    - `-weather` (alias `-we`) provides crowdsourced weather current conditions and forecasts from openweathermap.org
+    - registered with Ben's API key, providing up to 1,000 weather API calls per day free and up to $1.50 per day for an additional 1K calls to a max of 2K
+    - we don't expect to ever have to dip into the paid limit - if we're wrong about that, we may have to reevaluate offering this one
 - **wikipedia** repo: PCXCogs https://github.com/PhasecoreX/PCXCogs
-   - `-wiki` to perform Wikipedia.org lookups
+    - `-wiki` to perform Wikipedia.org lookups
+- **wdict** repo: SyntheticBee-cogs https://github.com/synrg/SyntheticBee-cogs
+    - installed but **not loaded**
 
 ### Pickerel
 
@@ -194,11 +227,13 @@ See https://github.com/dronefly-garden/dronefly-bots/issues/1 for a more thoroug
 - **Public: no**
 - **Purpose:** audio
 - **Prefixes:** `$`
+- **Service:** configured, but `red@Pickerel.service` is disabled and not running
 
 #### cogs
 
 - **audio** core
 - **botstatus** repo: Dav-Cogs https://github.com/Dav-Git/Dav-Cogs
+    - at `049790c3`, not the `2ad84c8d` the other bots run
 - **downloader** core
 - **permissions** core
 
@@ -211,32 +246,41 @@ See https://github.com/dronefly-garden/dronefly-bots/issues/1 for a more thoroug
 
 #### cogs
 
-- apart from a handful of standard cogs on the other bots, the special-purpose admin bot cogs below
+- apart from the standard cogs the other bots also have (`cleanup`, `downloader`, `modlog`,
+  `permissions`), the special-purpose admin bot cogs below
 - **admin** core
     - various commands for server administration
     - `;help Admin` to list them all
+- **defender** repo: x26-Cogs https://github.com/Twentysix26/x26-Cogs
+    - automod features and advanced moderation tools for staff and trusted users
 - **deleter** repo: Toxic-Cogs https://github.com/NeuroAssassin/Toxic-Cogs
     - `;deleter channel` to set a channel's automatic message deletion period
     - automatically deletes old messages in modlog channels and trivia so the server doesn't accumulate a large number of transient messages with low or negative value to retain
     - each channel has the retention period stated in the channel description
-- **lockdown** repo: palmtree5-cogs https://github.com/palmtree5/palmtree5-cogs redv3-rewrites
+- **editor** repo: Toxic-Cogs https://github.com/NeuroAssassin/Toxic-Cogs
+- **extendedmodlog** repo: Trusty-cogs https://github.com/TrustyJAID/Trusty-cogs/
+- **lockdown** repo: palmtree5-cogs https://github.com/palmtree5/palmtree5-cogs (branch `redv3-rewrites`)
     - `;lockdown` to implement server lockdown - see Mod guide document for details (private Google doc)
 - **mod** core
-    - various commands for server moderation
+    - various commands for server moderation, including `;slowmode`
     - `;help Mod` to list them all
+- **retrigger** repo: Trusty-cogs https://github.com/TrustyJAID/Trusty-cogs/
 - **roletools** repo: Trusty-cogs https://github.com/TrustyJAID/Trusty-cogs/
     - make roles sticky, create dropdown and button menus
     - `;help RoleTools` to list all commands
-- **roleutils** repo: phen-cogs https://github.com/phenom4n4n/phen-cogs
+- **roleutils** repo: Seina-cogs https://github.com/japandotorg/Seina-Cogs
     - commands to create reaction role menus, etc.
     - on iNat server, `roletools` cog is now preferred
     - `;help RoleUtils` to list all commands
-- **slowmode** repo: palmtree5-cogs https://github.com/palmtree5/palmtree5-cogs redv3-rewrites
-    - `;toggleslow` to implement slowmode
+- **seen** repo: AAA3A-cogs https://github.com/AAA3A-AAA3A/AAA3A-cogs
+- **serverstats** repo: Trusty-cogs https://github.com/TrustyJAID/Trusty-cogs/
+- **tags** repo: Seina-cogs https://github.com/japandotorg/Seina-Cogs
 - **warnings** core
     - `;warn` to warn a user
     - other commands to view & maintain a warnings list, as well as perform automatic actions
     - `;help Warnings` to list them all
+- the `slowmode` cog from palmtree5-cogs (`;toggleslow`) is **no longer installed**: core `mod`
+  now provides `;slowmode`
 
 ### Apis
 
@@ -244,13 +288,22 @@ See https://github.com/dronefly-garden/dronefly-bots/issues/1 for a more thoroug
 - **Public:** no
 - **Purpose:** release checks
 - **Prefixes:** `a.`
+- **Run from:** a console via `bin/apis.sh`, not systemd (see above)
 
 - A small instance running `inatcog` and whatever else a release needs to check, present
   only on the Dronefly support & dev server. Staying small is the point: it keeps the
   optional privileged intents (`Guild Members`, `Message Content`) approved and enabled
   without the privileged-intent review that a large bot triggers.
 - The release checklists in [checklists/](checklists/) target it: `config-layer.toml`,
-  `smoke.toml`, and the enabled half of `intents.toml`.
+  `smoke.toml`, `cogs.toml` and the enabled half of `intents.toml`.
+
+#### cogs
+
+- loaded: **botstatus**, **commandstats**, **embedutils**, **retrigger**, **serverstats**
+  and **tags** (the same repos as Dronefly), plus core `downloader`, `mod` and `permissions`,
+  and `inatcog` and `ebirdcog`
+- its Downloader commits differ from production's: Trusty-cogs `596f3c9c` (current `master`)
+  and AAA3A-cogs `76247729`; see the table below
 
 ### CuckooBee
 
@@ -259,13 +312,70 @@ See https://github.com/dronefly-garden/dronefly-bots/issues/1 for a more thoroug
 - **Purpose:** development
 - **Prefixes:** `c.` (DMs only: with no Message Content intent, in a server it hears only
   messages that mention it, e.g. `@CuckooBee ping`)
+- **Run from:** a console via `bin/cuckoobee.sh`, not systemd
 
 #### cogs
 
-- misc. as needed to do do development for each of the bots above
+- loaded: the same six as Apis (**botstatus**, **commandstats**, **embedutils**, **retrigger**,
+  **serverstats**, **tags**), plus core `downloader`, `mod` and `permissions`, `inatcog`
+  and `ebirdcog`
+- installed but **not loaded**: **calculator**, **extendedmodlog**, **fifo** and **sync**.
+  `extendedmodlog` and `sync` were installed from `Trusty-cogs-dpy2` and `fluffycogs-dpy2`,
+  which are no longer configured repos on this instance, so they cannot be updated; the
+  Downloader record of `ebirdcog` (from a `Quaggagriff` repo) is likewise stale, and it is
+  loaded from the cog path instead
+- misc. others as needed to do development for each of the bots above
 - its application **cannot** have the optional privileged intents (`Guild Members`,
   `Message Content`): it was invited to Red's support server, which put it over the
   server count that triggers Discord's privileged-intent review, and that review was
   deliberately not applied for. That makes it the permanent live test bed for
   `inatcog`'s graceful degradation when the intents are absent - see
   [checklists/intents.toml](checklists/intents.toml).
+
+## Cog repos and commits
+
+Red's backup holds no cog code (`create_backup` excludes `CogManager/cogs` and `RepoManager/repos`
+and records only each repo's url and branch), so **this table is the only record of what is
+installed.** Nothing is pinned in Downloader on any instance, so `[p]cog update` moves them all.
+To restore a cog at a known commit: `[p]repo add <name> <url> <branch>`, then
+`[p]cog installversion <repo> <commit> <cog>`.
+
+It is generated from Downloader's own records. Regenerate it with:
+
+```bash
+REDBOT_CONFIG=/home/redbot/.config/Red-DiscordBot/config.json \
+  uv run --project ~/work/dronefly-monorepo python bin/check_cogs <Instance> | grep '<-'
+```
+
+| repo (branch) | cogs | Dronefly | SeedWasp | Dumbo | Polistes | Pickerel | Apis | CuckooBee |
+|---|---|---|---|---|---|---|---|---|
+| [AAA3A-cogs](https://github.com/AAA3A-AAA3A/AAA3A-cogs) (`main`) | embedutils, calculator, dictionary, seen | `a7e2518e` | `a7e2518e` | `a7e2518e` | `a7e2518e` | | `76247729` | `5c341b6d` |
+| [aikaterna-cogs](https://github.com/aikaterna/aikaterna-cogs) (`v3`) | rss, timezone, seen | `fb5f7c3a` | `fb5f7c3a` | `fb5f7c3a` | | | | |
+| [Dav-Cogs](https://github.com/Dav-Git/Dav-Cogs) (`master`) | botstatus | `2ad84c8d` | `2ad84c8d` | `2ad84c8d` | | `049790c3` | `2ad84c8d` | `2ad84c8d` |
+| [Dronefly](https://github.com/dronefly-garden/dronefly) (`main`) | ebirdcog | `f3be9e70` | `f3be9e70` | | | | | |
+| [Flare-Cogs](https://github.com/flaree/Flare-Cogs) (`master`) | commandstats | `d51525d3` | `d51525d3` | `d51525d3` | | | `d51525d3` | `d51525d3` |
+| [Fox-V3](https://github.com/Bobloy/Fox-V3) (`master`) | fifo, firstmessage | `93165023` | `93165023` | `93165023` | | | | `93165023` (not loaded) |
+| [JackCogs](https://github.com/Jackenmen/JackCogs) (`v3`) | rssnotifier | `61a5fff6` | `61a5fff6` | | | | | |
+| [Laggrons-Dumb-Cogs](https://github.com/laggron42/Laggrons-Dumb-Cogs) (`v3`) | say | `acdc1778` | `acdc1778` (not loaded) | `acdc1778` | | | | |
+| [PCXCogs](https://github.com/PhasecoreX/PCXCogs) (`master`) | wikipedia, remindme | | `abc3c496` | `abc3c496` | | | | |
+| [Seina-cogs](https://github.com/japandotorg/Seina-Cogs) (`main`) | tags, roleutils | `75e15516` | `75e15516` | `75e15516` | `75e15516` | | `75e15516` | `75e15516` |
+| [Trusty-cogs](https://github.com/TrustyJAID/Trusty-cogs/) (`master`) | extendedmodlog, retrigger, serverstats, welcome, roletools, starboard, weather | `6a74d625` | `d4b5b231` | `d4b5b231` | `d4b5b231` | | `596f3c9c` | `3fcb26a2` |
+| [Toxic-Cogs](https://github.com/NeuroAssassin/Toxic-Cogs) (`master`) | editor, deleter | | | `6ad4ec4a` | `6ad4ec4a` | | | |
+| [x26-Cogs](https://github.com/Twentysix26/x26-Cogs) (`master`) | defender | | | | `aa6b8bb7` | | | |
+| [palmtree5-cogs](https://github.com/palmtree5/palmtree5-cogs) (`redv3-rewrites`) | lockdown | | | | `9830fc31` | | | |
+| [kaogurai-cogs](https://github.com/kaogurai/cogs) (`master`) | aiart | | | `deefe187` | | | | |
+| [kreusada-cogs](https://github.com/Kreusada/Kreusada-Cogs) (`master`) | timestamps | | | `41ef0e40` | | | | |
+| [predacogs](https://github.com/PredaaA/predacogs) (`master`) | converters | | | `6ecdb8ac` | | | | |
+| [tmerc-cogs](https://github.com/tmercswims/tmerc-cogs) (`v3`) | randimals | | | `b3a9ab5e` | | | | |
+| [SyntheticBee-cogs](https://github.com/synrg/SyntheticBee-cogs) (`main`) | wdict (not loaded) | | | `d82514ea` | | | | |
+
+CuckooBee's Downloader also records `extendedmodlog` from `Trusty-cogs-dpy2` (`3d61b256`),
+`sync` from `fluffycogs-dpy2` (`669c2a5a`) and `ebirdcog` from `Quaggagriff`. None of those
+three repos is configured there any more. `calculator`, `extendedmodlog`, `fifo` and `sync`
+are installed on CuckooBee but not loaded (`fifo` is the one in the table above). `ebirdcog`
+and `inatcog` load from the cog path (`/home/redbot/dronefly` in production), not Downloader.
+
+The commits are not current. Trusty-cogs `master` is `596f3c9c` (2026-12-17); Dronefly's
+`6a74d625` is from 2026-11-08 (about seven weeks behind) and SeedWasp, Dumbo and Polistes'
+`d4b5b231` from 2026-10-23 (about nine). AAA3A-cogs `main` is `78d337c5` (2026-12-24).
+The `vex-cogs` repo is configured on Dronefly and SeedWasp but owns no installed cog.

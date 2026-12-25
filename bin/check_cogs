@@ -72,7 +72,21 @@ def instance_paths(instance: str) -> dict[str, Path]:
         "cogs": cogs / "CogManager" / "cogs",
         "lib": cogs / "Downloader" / "lib",
         "settings": cogs / "Downloader" / "settings.json",
+        "core": Path(data_path) / "core" / "settings.json",
     }
+
+
+def loaded_packages(core_settings: Path) -> set[str] | None:
+    """Packages the instance loads at startup, or None when that cannot be read.
+
+    Installed is not loaded: Downloader keeps cogs that are installed but switched off, and
+    only a loaded cog is exercised by a running bot, so the two must not be confused.
+    """
+    try:
+        data = json.loads(core_settings.read_text(encoding="utf-8"))
+        return set(next(iter(data.values()))["GLOBAL"].get("packages", []))
+    except (OSError, ValueError, StopIteration, KeyError):
+        return None
 
 
 def installed_commits(settings: Path) -> dict[str, tuple[str, str]]:
@@ -255,10 +269,16 @@ def main(argv: list[str]) -> int:
         print("    " + ", ".join(note.split(" ", 1)[0] for note in shadows))
     print()
 
+    loaded = loaded_packages(paths["core"])
+    idle = sorted(n for n in names if loaded is not None and n not in loaded)
+    if idle:
+        print(f"installed but NOT loaded on {args.instance}: {', '.join(idle)}\n")
+
     failures = 0
     for name in names:
         repo, commit = commits.get(name, ("?", "?"))
-        print(f"{name}  <- {repo} @ {commit[:8]}")
+        state = "  [not loaded]" if name in idle else ""
+        print(f"{name}  <- {repo} @ {commit[:8]}{state}")
         try:
             info = json.loads((paths["cogs"] / name / "info.json").read_text("utf-8"))
         except (OSError, ValueError) as exc:

@@ -200,9 +200,8 @@ See https://github.com/dronefly-garden/dronefly-bots/issues/1 for the history of
     - additionally **wikipedia** repo: PCXCogs https://github.com/PhasecoreX/PCXCogs (a perk for
       servers that have invited this instance instead of Dronefly; see Dumbo's cogs for details)
     - SeedWasp does **not** have `weather`
-    - Trusty-cogs is at an **older** commit than Dronefly's (`d4b5b231`, 2026-10-23, against
-      `6a74d625`, 2026-11-08), so `extendedmodlog`, `retrigger`, `serverstats` and `welcome` are
-      not the same version as on Dronefly
+    - the shared repos are at Dronefly's commits since the 2026-12-27 alignment; its `wikipedia`
+      is PCXCogs `7454bd2d` (see the table below)
 
 ### Dumbo
 
@@ -342,8 +341,7 @@ See https://github.com/dronefly-garden/dronefly-bots/issues/1 for the history of
 - loaded: **botstatus**, **commandstats**, **embedutils**, **retrigger**, **serverstats**
   and **tags** (the same repos as Dronefly), plus core `downloader`, `mod` and `permissions`,
   and `inatcog` and `ebirdcog`
-- its Downloader commits differ from production's: Trusty-cogs `596f3c9c` and AAA3A-cogs
-  `78d337c5`, both the current heads of `master` and `main`; see the table below
+- its Downloader commits match Dronefly's since the 2026-12-27 alignment; see the table below
 
 ### CuckooBee
 
@@ -391,17 +389,17 @@ REDBOT_CONFIG=/home/redbot/.config/Red-DiscordBot/config.json \
 
 | repo (branch) | cogs | Dronefly | SeedWasp | Dumbo | Polistes | Pickerel | Apis | CuckooBee |
 |---|---|---|---|---|---|---|---|---|
-| [AAA3A-cogs](https://github.com/AAA3A-AAA3A/AAA3A-cogs) (`main`) | embedutils, calculator, dictionary, seen | `a7e2518e` | `a7e2518e` | `a7e2518e` | `a7e2518e` | | `78d337c5` | `78d337c5` |
+| [AAA3A-cogs](https://github.com/AAA3A-AAA3A/AAA3A-cogs) (`main`) | embedutils, calculator, dictionary, seen | `49a6021a` | `49a6021a` | `a7e2518e` | `a7e2518e` | | `49a6021a` | `49a6021a` |
 | [aikaterna-cogs](https://github.com/aikaterna/aikaterna-cogs) (`v3`) | rss, timezone, seen | `fb5f7c3a` | `fb5f7c3a` | `fb5f7c3a` | | | | |
 | [Dav-Cogs](https://github.com/Dav-Git/Dav-Cogs) (`master`) | botstatus | `2ad84c8d` | `2ad84c8d` | `2ad84c8d` | | `049790c3` | `2ad84c8d` | `2ad84c8d` |
-| [Dronefly](https://github.com/dronefly-garden/dronefly) (`main`) | ebirdcog | `f3be9e70` | `f3be9e70` | | | | | |
+| [Dronefly](https://github.com/dronefly-garden/dronefly) (`main`) | ebirdcog | `c40bda53` | `c40bda53` | | | | | |
 | [Flare-Cogs](https://github.com/flaree/Flare-Cogs) (`master`) | commandstats | `d51525d3` | `d51525d3` | `d51525d3` | | | `d51525d3` | `d51525d3` |
 | [Fox-V3](https://github.com/Bobloy/Fox-V3) (`master`) | fifo, firstmessage | `93165023` | `93165023` | `93165023` | | | | `93165023` (not loaded) |
 | [JackCogs](https://github.com/Jackenmen/JackCogs) (`v3`) | rssnotifier | `61a5fff6` | `61a5fff6` | | | | | |
 | [Laggrons-Dumb-Cogs](https://github.com/laggron42/Laggrons-Dumb-Cogs) (`v3`) | say | `acdc1778` | `acdc1778` (not loaded) | `acdc1778` | | | | |
-| [PCXCogs](https://github.com/PhasecoreX/PCXCogs) (`master`) | wikipedia, remindme | | `abc3c496` | `abc3c496` | | | | |
+| [PCXCogs](https://github.com/PhasecoreX/PCXCogs) (`master`) | wikipedia, remindme | | `7454bd2d` | `abc3c496` | | | | |
 | [Seina-cogs](https://github.com/japandotorg/Seina-Cogs) (`main`) | tags, roleutils | `75e15516` | `75e15516` | `75e15516` | `75e15516` | | `75e15516` | `75e15516` |
-| [Trusty-cogs](https://github.com/TrustyJAID/Trusty-cogs/) (`master`) | extendedmodlog, retrigger, serverstats, welcome, roletools, starboard, weather | `6a74d625` | `d4b5b231` | `d4b5b231` | `d4b5b231` | | `596f3c9c` | `596f3c9c` (`retrigger` still `3fcb26a2`) |
+| [Trusty-cogs](https://github.com/TrustyJAID/Trusty-cogs/) (`master`) | extendedmodlog, retrigger, serverstats, welcome, roletools, starboard, weather | `596f3c9c` | `596f3c9c` | `d4b5b231` | `d4b5b231` | | `596f3c9c` | `596f3c9c` (`retrigger` still `3fcb26a2`) |
 | [Toxic-Cogs](https://github.com/NeuroAssassin/Toxic-Cogs) (`master`) | editor, deleter | | | `6ad4ec4a` | `6ad4ec4a` | | | |
 | [x26-Cogs](https://github.com/Twentysix26/x26-Cogs) (`master`) | defender | | | | `aa6b8bb7` | | | |
 | [palmtree5-cogs](https://github.com/palmtree5/palmtree5-cogs) (`redv3-rewrites`) | lockdown | | | | `9830fc31` | | | |
@@ -415,11 +413,16 @@ Apis and CuckooBee are the developer's own instances (see their sections), and t
 Downloader records carry years of cruft that is deliberately left out of the table: on
 CuckooBee, `extendedmodlog` from `Trusty-cogs-dpy2` (`3d61b256`), `sync` from
 `fluffycogs-dpy2` (`669c2a5a`) and `ebirdcog` from `Quaggagriff`, none of which is a
-configured repo any more. `ebirdcog` and `inatcog` load from the cog path
-(`/home/redbot/dronefly` in production), not Downloader. **Dronefly's column is the
-reference**; the dev columns just show what was last updated there.
+configured repo any more. `inatcog` is the one cog that does not go through Downloader: it loads
+from the cog path (`/home/redbot/dronefly` in production). `ebirdcog` is also on that path, but
+Dronefly and SeedWasp have it installed through Downloader from the `Dronefly` repo, which is
+why it appears in the table at that repo's commit. **Dronefly's column is the reference**; the
+dev columns just show what was last updated there.
 
-The commits are not current. Trusty-cogs `master` is `596f3c9c` (2026-12-17); Dronefly's
-`6a74d625` is from 2026-11-08 (about seven weeks behind) and SeedWasp, Dumbo and Polistes'
-`d4b5b231` from 2026-10-23 (about nine). AAA3A-cogs `main` is `78d337c5` (2026-12-24).
+The commits are current as of 2026-12-27, when Dronefly, SeedWasp, Apis and CuckooBee were
+aligned to the repo heads (`[p]repo update` + `[p]cog update`; nothing is pinned, so any later
+update moves them again). Dumbo and Polistes were not part of that pass and are still on their
+2026-11-03 records: Trusty-cogs `d4b5b231` (2026-10-23), AAA3A-cogs `a7e2518e`, PCXCogs
+`abc3c496`. CuckooBee's `retrigger` is older still - the `Trusty-cogs-dpy2` record `3fcb26a2`
+noted above.
 The `vex-cogs` repo is configured on Dronefly and SeedWasp but owns no installed cog.

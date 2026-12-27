@@ -341,6 +341,11 @@ See https://github.com/dronefly-garden/dronefly-bots/issues/1 for the history of
 - loaded: **botstatus**, **commandstats**, **embedutils**, **retrigger**, **serverstats**
   and **tags** (the same repos as Dronefly), plus core `downloader`, `mod` and `permissions`,
   and `inatcog` and `ebirdcog`
+- since the `cogs.toml` pre-flight on 2026-12-27 it also has the rest of Dronefly's third-party
+  cogs - **extendedmodlog**, **fifo**, **rss**, **rssnotifier**, **say**, **timezone** and
+  **welcome** - installed and loaded, from four extra repos (`aikaterna-cogs`, `Fox-V3`,
+  `JackCogs`, `Laggrons-Dumb-Cogs`). The checklist's cleanup step was deliberately not run:
+  **Apis is left ready for further tests** with the full Dronefly cog set
 - its Downloader commits match Dronefly's since the 2026-12-27 alignment; see the table below
 
 ### CuckooBee
@@ -390,13 +395,13 @@ REDBOT_CONFIG=/home/redbot/.config/Red-DiscordBot/config.json \
 | repo (branch) | cogs | Dronefly | SeedWasp | Dumbo | Polistes | Pickerel | Apis | CuckooBee |
 |---|---|---|---|---|---|---|---|---|
 | [AAA3A-cogs](https://github.com/AAA3A-AAA3A/AAA3A-cogs) (`main`) | embedutils, calculator, dictionary, seen | `49a6021a` | `49a6021a` | `49a6021a` | `49a6021a` | | `49a6021a` | `49a6021a` |
-| [aikaterna-cogs](https://github.com/aikaterna/aikaterna-cogs) (`v3`) | rss, timezone, seen | `fb5f7c3a` | `fb5f7c3a` | `fb5f7c3a` | | | | |
+| [aikaterna-cogs](https://github.com/aikaterna/aikaterna-cogs) (`v3`) | rss, timezone, seen | `fb5f7c3a` | `fb5f7c3a` | `fb5f7c3a` | | | `fb5f7c3a` | |
 | [Dav-Cogs](https://github.com/Dav-Git/Dav-Cogs) (`master`) | botstatus | `2ad84c8d` | `2ad84c8d` | `2ad84c8d` | | `049790c3` | `2ad84c8d` | `2ad84c8d` |
 | [Dronefly](https://github.com/dronefly-garden/dronefly) (`main`) | ebirdcog | `c40bda53` | `c40bda53` | | | | | |
 | [Flare-Cogs](https://github.com/flaree/Flare-Cogs) (`master`) | commandstats | `d51525d3` | `d51525d3` | `d51525d3` | | | `d51525d3` | `d51525d3` |
-| [Fox-V3](https://github.com/Bobloy/Fox-V3) (`master`) | fifo, firstmessage | `93165023` | `93165023` | `93165023` | | | | `93165023` (not loaded) |
-| [JackCogs](https://github.com/Jackenmen/JackCogs) (`v3`) | rssnotifier | `61a5fff6` | `61a5fff6` | | | | | |
-| [Laggrons-Dumb-Cogs](https://github.com/laggron42/Laggrons-Dumb-Cogs) (`v3`) | say | `acdc1778` | `acdc1778` (not loaded) | `acdc1778` | | | | |
+| [Fox-V3](https://github.com/Bobloy/Fox-V3) (`master`) | fifo, firstmessage | `93165023` | `93165023` | `93165023` | | | `93165023` | `93165023` (not loaded) |
+| [JackCogs](https://github.com/Jackenmen/JackCogs) (`v3`) | rssnotifier | `61a5fff6` | `61a5fff6` | | | | `61a5fff6` | |
+| [Laggrons-Dumb-Cogs](https://github.com/laggron42/Laggrons-Dumb-Cogs) (`v3`) | say | `acdc1778` | `acdc1778` (not loaded) | `acdc1778` | | | `acdc1778` | |
 | [PCXCogs](https://github.com/PhasecoreX/PCXCogs) (`master`) | wikipedia, remindme | | `7454bd2d` | `7454bd2d` | | | | |
 | [Seina-cogs](https://github.com/japandotorg/Seina-Cogs) (`main`) | tags, roleutils | `75e15516` | `75e15516` | `75e15516` | `75e15516` | | `75e15516` | `75e15516` |
 | [Trusty-cogs](https://github.com/TrustyJAID/Trusty-cogs/) (`master`) | extendedmodlog, retrigger, serverstats, welcome, roletools, starboard, weather | `596f3c9c` | `596f3c9c` | `596f3c9c` | `596f3c9c` | | `596f3c9c` | `596f3c9c` (`retrigger` still `3fcb26a2`) |

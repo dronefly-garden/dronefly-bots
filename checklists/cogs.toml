@@ -34,11 +34,11 @@ expect = "One `cog <- repo @ commit` line per cog. Paste them into the report: R
 
 [[preflight]]
 title = "Make Apis carry the cogs Dronefly loads, at Dronefly's commits"
-setup = "Dronefly loads 14 third-party cogs. Apis already has 7 of them (six from Downloader, plus ebirdcog from the cog path). Missing on Apis: extendedmodlog, fifo, rss, rssnotifier, say, timezone, welcome. The commits are in the dronefly-bots README table (Dronefly column). Add each repo with `a.repo add <name> <url> <branch>` if Apis lacks it."
+setup = "Dronefly loads 14 third-party cogs. As of 2026-12-27 Apis already has all 13 Downloader-installed ones (the pre-flight was run that day and Apis is deliberately left ready for tests), plus ebirdcog from the cog path - so on the current Apis this step is a no-op; it applies only to a fresh instance, where the missing ones are extendedmodlog, fifo, rss, rssnotifier, say, timezone, welcome. The commits are in the dronefly-bots README table (Dronefly column). Add each repo with `a.repo add <name> <url> <branch>` if the instance lacks it."
 command = "discord: a.cog installversion <repo> <commit> <cog>   for each (e.g. a.cog installversion Trusty-cogs 596f3c9c extendedmodlog welcome), then   a.load extendedmodlog fifo rss rssnotifier say timezone welcome"
 expect = "Each installs and loads, or the reply names the error: that error is a finding, write it down. `check_cogs Apis` should then list no `[not loaded]` cog and show Dronefly's commit for each. Installing may fetch new requirements; if a cog then fails to import, `a.cog reinstallreqs` is the fix to try before calling it a failure."
 why_manual = "Installation goes through Downloader in a live bot."
-cleanup = "`a.unload` and `a.cog uninstall` the added cogs to return Apis to its six."
+cleanup = "Optional - `a.unload` and `a.cog uninstall` the added cogs to return Apis to its six. Since 2026-12-27 Apis is deliberately left with the seven installed and the four repos added, so it is ready for further tests."
 
 [[preflight]]
 title = "Start from a clean log"
@@ -58,7 +58,7 @@ everything loaded at once, as in production.
 id = "load.packages"
 title = "Every installed cog is in the Loaded packages line"
 command = "shell: grep -E 'Loaded packages|Failed to load|CRITICAL' ~/.local/share/Red-DiscordBot/data/Apis/core/logs/latest.log"
-expect = "`Loaded packages:` lists permissions, downloader, botstatus, mod, commandstats, tags, ebirdcog, serverstats, embedutils, retrigger, inatcog; no `Failed to load` and no CRITICAL."
+expect = "`Loaded packages:` lists permissions, downloader, botstatus, mod, commandstats, tags, ebirdcog, serverstats, embedutils, retrigger, inatcog, extendedmodlog, fifo, rss, rssnotifier, say, timezone, welcome; no `Failed to load` and no CRITICAL."
 why_manual = "Needs the bot to have actually started against Discord."
 
 [[section.step]]

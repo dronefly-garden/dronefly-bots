@@ -107,6 +107,9 @@ commandstats imports pandas and counts every completed command; inatcog dispatch
 `commandstats_action` events into it, so this also proves the event bridge. serverstats is the
 cog that reads private Red internals (`bot.uptime`, `_cog_mgr`), which is exactly what the fork's
 upstream PRs touched, so `botstats` is the highest-value single command in this checklist.
+`[p]serverstats` and `[p]channelstats` are deliberately not tested: they page through the whole
+message history (~20 minutes for 107k messages on Apis, 2026-12-27) and the operator does not use
+them - `[p]botstats` is the one that gets used.
 """
 
 [[section.step]]
@@ -136,15 +139,6 @@ title = "serverstats botstats still reads uptime and the cog paths"
 command = "discord: a.botstats"
 expect = "An embed with servers, members, `up since` and a relative uptime that is sane (minutes, not 'in 5 hours' or a negative). A wrong relative time means `bot.uptime` changed timezone under the cog."
 why_manual = "`bot.uptime` became a timezone-aware datetime in the fork (upstream #6744); the cog formats it directly."
-
-[[section.step]]
-id = "stats.guild"
-title = "serverstats guild and channel reports"
-command = "discord: a.serverstats   then   a.channelstats"
-expect = "Both render without a traceback."
-optional = true
-
-
 
 [[section]]
 id = "status"

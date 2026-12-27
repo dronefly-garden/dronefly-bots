@@ -165,9 +165,9 @@ cleanup = "`a.botstatus clear` (or restore a previous status as in the step abov
 [[section.step]]
 id = "status.embed"
 title = "embedutils posts an embed"
-setup = "Needs Manage Messages. embedutils is the AAA3A cog; `embed` is a hybrid group with the signature `[channel_or_message] [color] <title> <description>`. Pick the channel from Discord's autocomplete so it is a mention (`#here` typed as bare text is not one) and quote a title that has a space. A failed optional converter rewinds and returns None, so a bad channel silently becomes the title."
-command = "discord: a.embed #here 0x2f8f4e \"Fork check\" A short description"
-expect = "An embed titled `Fork check` is posted in the channel. If the title comes out as the channel name, the channel was not a mention - delete that embed and retry."
+setup = "Needs Manage Messages. embedutils is the AAA3A cog; `embed` is a hybrid group with the signature `[channel_or_message] [color] <title> <description>`. Post to `#bot-testing`, or whichever channel or thread the test is being run in, picking it from Discord's autocomplete so it is a channel mention (bare text is not one); quote a title that has a space. A failed optional converter rewinds and returns None, so a bad channel silently becomes the title."
+command = "discord: a.embed #bot-testing 0x2f8f4e \"Fork check\" A short description"
+expect = "An embed titled `Fork check` is posted in #bot-testing. If the title comes out as the channel name, the channel was not a mention - delete that embed and retry."
 why_manual = "Embed rendering is only visible in a client."
 cleanup = "Delete the posted embed; nothing is stored by this step."
 

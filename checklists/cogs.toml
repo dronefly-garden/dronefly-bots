@@ -169,6 +169,7 @@ setup = "Needs Manage Messages. embedutils is the AAA3A cog; `embed` is a hybrid
 command = "discord: a.embed #here 0x2f8f4e \"Fork check\" A short description"
 expect = "An embed titled `Fork check` is posted in the channel. If the title comes out as the channel name, the channel was not a mention - delete that embed and retry."
 why_manual = "Embed rendering is only visible in a client."
+cleanup = "Delete the posted embed; nothing is stored by this step."
 
 [[section.step]]
 id = "status.stored"

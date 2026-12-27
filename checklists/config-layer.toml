@@ -1,7 +1,7 @@
 name = "config-layer"
 title = "Config layer cutover: Red Config -> SQLite workspace"
 bot = "Apis"
-estimate = "30-40 min (22 steps, 3 optional)"
+estimate = "35-45 min (26 steps, 3 optional)"
 release = "Any release touching inatcog store/workspace, dronefly-core workspace, or the Red settings.json import"
 why = """
 The automated suites already cover settings precedence, alias CRUD, profile
@@ -25,6 +25,12 @@ substitute your own test instance if it differs.
 title = "Snapshot the current state BEFORE upgrading"
 command = "discord: ,user list / ,inat show home / ,inat show server / ,place list / ,project list / ,inat show events"
 expect = "Paste the output into your notes. Every parity check below compares against this."
+
+[[preflight]]
+title = "Note the permission role wiring"
+command = "discord: ,inat set manage_places_role / ,inat set manage_projects_role / ,inat set manage_users_role"
+expect = "Each prints the current value: a role mention, `missing role: ...` (the role was deleted), or `not set`. A configured role grants the permission independently of membership; leaving `manage_places_role` / `manage_projects_role` unset grants places/projects to users known in this server. Section 4 clears these settings before testing denial - note what was set so you can restore it."
+
 
 [[preflight]]
 title = "Back up"
@@ -92,12 +98,12 @@ why_manual = "Exercises command dispatch plus the live iNat lookup, which no tes
 id = "users.set-home"
 title = "Change a per-user setting"
 command = "discord: ,user set home <some place>"
-expect = "`,user show settings home` (or `,user`) reports the new place."
+expect = "`,user set home` (or `,user`) reports the new place."
 
 [[section.step]]
 id = "users.persist"
 title = "It survives a restart"
-command = "discord: ,restart   then, once the bot is back,   ,user show settings home"
+command = "discord: ,restart   then, once the bot is back,   ,user set home"
 expect = "Still the new value. This is the whole point of the DB-backed layer."
 why_manual = "Restart persistence cannot be proven in-process."
 
@@ -139,25 +145,71 @@ why_manual = "`,inat clear` is destructive; only a human should confirm the blas
 id = "permissions"
 title = "4. Permissions at the config boundary"
 why = """
-is_member() now gates alias writes (checks._can_manage) and known_all no longer
-confers membership. The rule is unit-tested with fakes; the live guild is where
-role wiring and the Discord member check meet.
+Writes have independent grants (see `dronefly.core.permissions`): port
+owner/mod (bot owner, server owner, Red admin role); full membership (places
+and projects only); holding the role named by `manage_places_role` /
+`manage_projects_role` / `manage_users_role`; and, for places and projects
+only, any user known in this server when no role is set. User management has
+no known-in default. A configured role that no longer exists denies rather
+than falling back to known_in.
+
+Every step here clears the role settings first: a stray `manage_places_role`
+in a test guild grants the permission to anyone holding that role, and with
+no role set a `known_in` account is trusted for places/projects by design.
+Before reading any result, know whether the test account is an admin/owner,
+a full member, known in this server, or a role holder.
 """
 
 [[section.step]]
 id = "permissions.denied"
-title = "A plain user cannot write aliases"
-setup = "An account with no manage-roles permission, not a member_event project member, and no known_all"
-command = "discord: ,place add can 6712"
-expect = "Refused with a permission message; nothing is written (`,place list` unchanged)."
+title = "An unregistered non-member cannot write aliases with no manage role set"
+setup = "An account that is not the bot owner, server owner or Red admin; not a full member (no member badge); and NOT known in this server (`,user @account` shows no registration; `,user remove @account` to unregister it). Clear the manage role settings first."
+command = "discord: ,inat set manage_places_role none / ,inat set manage_projects_role none / ,inat set manage_users_role none / ,place add can 6712"
+expect = "Each `set ... none` reports the role cleared; `,place add` is refused with a permission message and nothing is written (`,place list` unchanged)."
+cleanup = "Restore any role settings you cleared that this guild should keep (see the pre-flight snapshot)."
+
+[[section.step]]
+id = "permissions.known-in-default"
+title = "With no manage role set, a known user (not a member) can write aliases"
+setup = "Same guild and cleared roles as the previous step. Register the test account in this server (`,user add @account <login>`) but do not add it to the member-event iNat project, so it has no member badge."
+command = "discord: ,user @account   then   ,place add can 6712 / ,place remove can"
+expect = "`,user @account` shows the iNat login and no member badge. The alias add and remove both succeed: leaving manage_places_role unset is how a server trusts its known users. If this fails, the known-in default has regressed."
+why_manual = "The default applies to places/projects only (never users) and depends on the membership row the live `,user add` path writes."
+cleanup = "`,user remove @account` to return it to unregistered; restore any role settings you cleared."
 
 [[section.step]]
 id = "permissions.allowed"
-title = "An approved member can write aliases"
-setup = "An account that is a live guild member AND approved (member badge visible)"
-command = "discord: ,place add can 6712"
-expect = "Succeeds. This is the intended tightening - confirm it does not lock out your managers."
+title = "An approved member can write aliases independently of the role"
+setup = "An account that is a live guild member AND approved (member badge visible)."
+command = "discord: ,inat set manage_places_role none / ,inat set manage_projects_role none / ,inat set manage_users_role none / ,place add can 6712 / ,place remove can   then   ,inat set manage_places_role @RoleTheMemberLacks / ,place add can 6712 / ,place remove can"
+expect = "Both add/remove pairs succeed. The second pair is the proof: with manage_places_role set to a role the member does not hold, membership alone still grants the write."
 why_manual = "The member check combines live Discord membership, scope_memberships and iNat observed-by; only the real guild exercises all three."
+cleanup = "`,inat set manage_places_role none`."
+
+[[section.step]]
+id = "permissions.role-grant"
+title = "A manage-role holder can write aliases without being a member or known"
+setup = "An account that is not a full member (no member badge) and is NOT known in this server, and that holds the Discord role you name below (substitute your role for `@Member`)."
+command = "discord: ,inat set manage_places_role @Member / ,place add can 6712 / ,place remove can / ,inat set manage_places_role none / ,place add can 6712"
+expect = "The add and remove succeed while the role is set; after `manage_places_role none` the same account is refused (it is not known, so the known-in default does not apply). This is the independent role grant the 2026-12-26 failure exposed."
+why_manual = "Proves the configured role and membership are separate grants in the live guild."
+cleanup = "The command sequence unsets manage_places_role; restore it if this guild should keep it."
+
+[[section.step]]
+id = "permissions.users-no-default"
+title = "User management has no known-in default"
+setup = "A registered account (known in this server) that is not an admin/owner and holds no manage role."
+command = "discord: ,inat set manage_users_role none / ,user list"
+expect = "`,user list` is refused with a permission message: known_in grants places/projects by default but never user management."
+cleanup = "Restore any role settings you cleared that this guild should keep."
+
+[[section.step]]
+id = "permissions.users-role-grant"
+title = "A manage_users_role holder can manage users"
+setup = "The same registered account, now given the role named below (substitute your role for `@Member`)."
+command = "discord: ,inat set manage_users_role @Member / ,user list / ,inat set manage_users_role none"
+expect = "`,user list` succeeds while the role is set; unsetting it revokes access again."
+cleanup = "The command sequence unsets manage_users_role; restore it if this guild should keep it."
 
 [[section]]
 id = "events"
@@ -190,12 +242,14 @@ why_manual = "The cache-refresh caveat only shows up live."
 cleanup = "Re-add the member with `,user add @that_member <login>`."
 
 [[section.step]]
-id = "events.menu"
+id = "events.role-membership"
 optional = true
-title = "Event menu message and emoji still work"
-command = "discord: ,inat set event <abbrev> <project_id> True <role> <message> <emoji>   then react to that message"
-expect = "Reaction is accepted; `,event list <abbrev>` reflects the joined user."
-why_manual = "Reaction listeners and message/emoji binding are outside the unit surface."
+title = "Event role membership is reflected in the membership report"
+setup = "An admin/owner in the test server, and a registered user who is NOT in the event project (register one with `,user add` if needed; it must have no member badge). Dronefly does not grant or remove event roles: the role menu is an external cog (roletools on Polistes, button/select based), so assign the event role to the user either with that menu or by hand (Server Settings > Roles, or right-click the user)."
+command = "discord: ,inat set event <abbrev> <project_id> True <role> / ,inat show events   then   (assign <role> to the registered user)   then   ,event list <abbrev>   then   (remove <role> from that user)   then   ,event list <abbrev>"
+expect = "`,inat show events` lists the event with the role mention. While the user holds the role, `,event list <abbrev>` shows them (with the role mention) among the discrepancies listed first, because they are not in the event project. After the role is removed the user is no longer listed."
+why_manual = "The role menu is another cog/bot and out of scope, and Dronefly has no reaction listener that assigns event roles; only the live guild exercises the role filter and the membership report."
+cleanup = "Remove the role from the test user; restore the event's previous role (or clear it with `,inat set event role <abbrev> None`) if this guild should not keep the one you set."
 
 
 [[section]]

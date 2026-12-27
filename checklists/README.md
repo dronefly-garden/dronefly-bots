@@ -81,6 +81,15 @@ instead, which is handy for pasting into a tracker.
   start it again with its script.
 - **Snapshot before, compare after.** Every parity step compares against the
   output captured in pre-flight; without the snapshot the step is meaningless.
+- **Permission steps clear the granting setting first, and say who the account
+  is.** A stray `manage_places_role` (or `manage_projects_role` /
+  `manage_users_role`) left in a dev instance's DB grants the permission to
+  anyone holding that role, independently of membership; and with no role set,
+  `known_in` users are trusted for places/projects by design (never users).
+  Before testing denial, clear the associated role settings (`,inat set
+  manage_places_role none`, ...) and state whether the test account is an
+  admin/owner, a full member, known in this server, or a role holder. That
+  combination is what made `permissions.denied` fail on Apis on 2026-12-26.
 - **`f` means stop and report.** A failed config-layer step is a data-integrity
   signal, not a cosmetic one.
 - **If a step fails, add the automated test that would have caught it** — then
@@ -96,8 +105,12 @@ instead, which is handy for pasting into a tracker.
    `build_from_red_settings_json` + `apply_bundle`. That turns the parity step
    into an assertion.
 2. **Command-handler harness.** Invoke command callbacks directly with a fake
-   `commands.Context` (`cog.user_add.callback(cog, ctx, …)`) to cover dispatch
-   and the permission checks in `checks.py`, without a Discord gateway.
+   `commands.Context` (`cog.user_add.callback(cog, ctx, …)`) to cover dispatch.
+   The capability policy and its resolvers are unit-tested in
+   `dronefly-core` (`permissions_test.py`), and the bot's `_can_manage` role,
+   member, known-in and stale-role cases in `inatcog/tests/test_checks.py`;
+   what stays manual is live guild role wiring and the real `known_in`
+   membership path.
 3. **Recorded iNat authority.** Use canned project/observed-by responses
    (pytest-recording or a stub `INatAPI`) so `is_member()` and the badge embed
    become unit-testable end to end.

@@ -91,7 +91,7 @@ They log to Red's own per-instance files, **not the journal**, so the checklists
 it to `previous.log` on each start). The startup banner (`Red version`, `Ahead of upstream`) is
 printed to the console only and never reaches those files.
 
-`docs/tasks/hosts.md` in `dronefly-monorepo` records the verified state of both hosts,
+`docs/hosts.md` records the verified state of both hosts,
 the gaps a failover has to close, and how to keep the standby current.
 
 ## Bot configurations

@@ -10,7 +10,7 @@ standby is proven before it is started (pre-flight), data and code are in place 
 process can pick up a half-restored instance, and the host is only *published* as the new
 primary once it is actually serving.
 
-Background and the standing gaps live in `dronefly-monorepo/docs/tasks/hosts.md`; the
+Background and the standing gaps live in `docs/hosts.md`; the
 read-only audit behind pre-flight 2 is `bin/check_standby` in this repo.
 
 Conventions: `shell:` runs on the standby host as the `redbot` user unless it says
@@ -27,7 +27,7 @@ expect = "Fails. A transient network blip is not a failover: two live copies of 
 [[preflight]]
 title = "The standby passes its audit"
 command = "shell: ~/dronefly-bots/bin/check_standby"
-expect = "Run from the primary if it is reachable, otherwise run the checks by hand: no FAIL lines for repos, env, service or data, and backups under 48h old. Failures here send you to 'Making the standby ready' in hosts.md first - you are not failing over, you are finishing the setup."
+expect = "Run from the primary if it is reachable, otherwise run the checks by hand: no FAIL lines for repos, env, service or data, and backups under 48h old. Failures here send you to 'Making the standby ready' in docs/hosts.md first - you are not failing over, you are finishing the setup."
 
 [[preflight]]
 title = "Credentials are present"
@@ -182,4 +182,4 @@ title = "5. Post-flight"
 id = "postflight.review"
 title = "Record what the failover taught us"
 command = "shell: bin/run_checklist wrote reports/failover-<UTC>.md"
-expect = "Attach the report to the incident. For every note that says you had to improvise, add the automation or the doc line that removes it - hosts.md, check_standby, or this checklist. A failover that is never drilled decays back into the assumptions this checklist exists to remove."
+expect = "Attach the report to the incident. For every note that says you had to improvise, add the automation or the doc line that removes it - docs/hosts.md, check_standby, or this checklist. A failover that is never drilled decays back into the assumptions this checklist exists to remove."

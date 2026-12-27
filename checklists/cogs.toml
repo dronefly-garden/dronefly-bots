@@ -9,9 +9,9 @@ info.json limits admit the fork, its requirements resolve on newer Pythons, and 
 Red internals that the fork's upstream PRs changed. It cannot prove a cog *works*: that needs a
 live gateway, a real guild and time. That is this checklist.
 
-Each cog gets the same minimum bar (from docs/tasks/third-party-cogs.md): it loads, a command
+Each cog gets the same minimum bar (from docs/third-party-cogs.md): it loads, a command
 responds, and its background task or listener runs for a day. A cog that fails is not fixed in
-place. Decide with the tree in third-party-cogs.md, in this order: drop it, move it to Dumbo,
+place. Decide with the tree in docs/third-party-cogs.md, in this order: drop it, move it to Dumbo,
 swap in a core Red cog, inline it into Dronefly, and only then fork the cog and carry a patch.
 
 **Whose cogs.** Dronefly's, and SeedWasp's, which are the same set: those bots carry the
@@ -230,7 +230,7 @@ why = """
 fifo is the Fox-V3 cog (upstream `master`) kept only to schedule `,ebird hybrids`, slated to
 retire with ebirdcog. It uses APScheduler, whose pins are the most likely to disagree with
 aiohttp 3.14 and newer Pythons. If it breaks, the plan is the ebird retirement instance
-(third-party-cogs.md), not a patch to a fork of fifo. Dronefly, SeedWasp and Dumbo all run it
+(docs/third-party-cogs.md), not a patch to a fork of fifo. Dronefly, SeedWasp and Dumbo all run it
 at `93165023`, and Apis loads it in the pre-flight step.
 """
 
@@ -271,6 +271,6 @@ why_manual = "Needs elapsed time on a live bot."
 id = "soak.decide"
 title = "Every failure has a disposition"
 command = "shell: (none) - write each failing cog and the branch taken into the report note"
-expect = "For each failure one of, in the order of third-party-cogs.md: drop it; move it to Dumbo; swap in a core Red cog; inline it into Dronefly; or fork the cog and carry a patch. A forked cog is the last resort: it is a repo we then own, pinned by commit in the dronefly-bots README, and it needs its own entry in third-party-cogs.md."
+expect = "For each failure one of, in the order of docs/third-party-cogs.md: drop it; move it to Dumbo; swap in a core Red cog; inline it into Dronefly; or fork the cog and carry a patch. A forked cog is the last resort: it is a repo we then own, pinned by commit in the dronefly-bots README, and it needs its own entry in docs/third-party-cogs.md."
 why_manual = "A judgement, not a measurement."
 

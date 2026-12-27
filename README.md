@@ -212,8 +212,8 @@ See https://github.com/dronefly-garden/dronefly-bots/issues/1 for the history of
 
 #### cogs
 
-- cogs shared with Dronefly or SeedWasp, from the same repos at the same commits (Trusty-cogs
-  is at `d4b5b231`, as on SeedWasp):
+- cogs shared with Dronefly or SeedWasp, from the same repos at the same commits (since the
+  2026-12-27 alignment):
   `botstatus cleanup commandstats downloader embedutils extendedmodlog`
   `fifo modlog permissions retrigger say serverstats tags timezone`
 - plus additional cogs listed below, including `weather`, which only Dumbo has
@@ -389,7 +389,7 @@ REDBOT_CONFIG=/home/redbot/.config/Red-DiscordBot/config.json \
 
 | repo (branch) | cogs | Dronefly | SeedWasp | Dumbo | Polistes | Pickerel | Apis | CuckooBee |
 |---|---|---|---|---|---|---|---|---|
-| [AAA3A-cogs](https://github.com/AAA3A-AAA3A/AAA3A-cogs) (`main`) | embedutils, calculator, dictionary, seen | `49a6021a` | `49a6021a` | `a7e2518e` | `a7e2518e` | | `49a6021a` | `49a6021a` |
+| [AAA3A-cogs](https://github.com/AAA3A-AAA3A/AAA3A-cogs) (`main`) | embedutils, calculator, dictionary, seen | `49a6021a` | `49a6021a` | `49a6021a` | `49a6021a` | | `49a6021a` | `49a6021a` |
 | [aikaterna-cogs](https://github.com/aikaterna/aikaterna-cogs) (`v3`) | rss, timezone, seen | `fb5f7c3a` | `fb5f7c3a` | `fb5f7c3a` | | | | |
 | [Dav-Cogs](https://github.com/Dav-Git/Dav-Cogs) (`master`) | botstatus | `2ad84c8d` | `2ad84c8d` | `2ad84c8d` | | `049790c3` | `2ad84c8d` | `2ad84c8d` |
 | [Dronefly](https://github.com/dronefly-garden/dronefly) (`main`) | ebirdcog | `c40bda53` | `c40bda53` | | | | | |
@@ -397,9 +397,9 @@ REDBOT_CONFIG=/home/redbot/.config/Red-DiscordBot/config.json \
 | [Fox-V3](https://github.com/Bobloy/Fox-V3) (`master`) | fifo, firstmessage | `93165023` | `93165023` | `93165023` | | | | `93165023` (not loaded) |
 | [JackCogs](https://github.com/Jackenmen/JackCogs) (`v3`) | rssnotifier | `61a5fff6` | `61a5fff6` | | | | | |
 | [Laggrons-Dumb-Cogs](https://github.com/laggron42/Laggrons-Dumb-Cogs) (`v3`) | say | `acdc1778` | `acdc1778` (not loaded) | `acdc1778` | | | | |
-| [PCXCogs](https://github.com/PhasecoreX/PCXCogs) (`master`) | wikipedia, remindme | | `7454bd2d` | `abc3c496` | | | | |
+| [PCXCogs](https://github.com/PhasecoreX/PCXCogs) (`master`) | wikipedia, remindme | | `7454bd2d` | `7454bd2d` | | | | |
 | [Seina-cogs](https://github.com/japandotorg/Seina-Cogs) (`main`) | tags, roleutils | `75e15516` | `75e15516` | `75e15516` | `75e15516` | | `75e15516` | `75e15516` |
-| [Trusty-cogs](https://github.com/TrustyJAID/Trusty-cogs/) (`master`) | extendedmodlog, retrigger, serverstats, welcome, roletools, starboard, weather | `596f3c9c` | `596f3c9c` | `d4b5b231` | `d4b5b231` | | `596f3c9c` | `596f3c9c` (`retrigger` still `3fcb26a2`) |
+| [Trusty-cogs](https://github.com/TrustyJAID/Trusty-cogs/) (`master`) | extendedmodlog, retrigger, serverstats, welcome, roletools, starboard, weather | `596f3c9c` | `596f3c9c` | `596f3c9c` | `596f3c9c` | | `596f3c9c` | `596f3c9c` (`retrigger` still `3fcb26a2`) |
 | [Toxic-Cogs](https://github.com/NeuroAssassin/Toxic-Cogs) (`master`) | editor, deleter | | | `6ad4ec4a` | `6ad4ec4a` | | | |
 | [x26-Cogs](https://github.com/Twentysix26/x26-Cogs) (`master`) | defender | | | | `aa6b8bb7` | | | |
 | [palmtree5-cogs](https://github.com/palmtree5/palmtree5-cogs) (`redv3-rewrites`) | lockdown | | | | `9830fc31` | | | |
@@ -419,10 +419,10 @@ Dronefly and SeedWasp have it installed through Downloader from the `Dronefly` r
 why it appears in the table at that repo's commit. **Dronefly's column is the reference**; the
 dev columns just show what was last updated there.
 
-The commits are current as of 2026-12-27, when Dronefly, SeedWasp, Apis and CuckooBee were
-aligned to the repo heads (`[p]repo update` + `[p]cog update`; nothing is pinned, so any later
-update moves them again). Dumbo and Polistes were not part of that pass and are still on their
-2026-11-03 records: Trusty-cogs `d4b5b231` (2026-10-23), AAA3A-cogs `a7e2518e`, PCXCogs
-`abc3c496`. CuckooBee's `retrigger` is older still - the `Trusty-cogs-dpy2` record `3fcb26a2`
-noted above.
+The commits are current as of 2026-12-27, when all six instances were aligned to the repo heads
+(`[p]repo update` + `[p]cog update`; nothing is pinned, so any later update moves them again) -
+Dumbo and Polistes in a later pass that day, after their 0.7 restarts reported out-of-date
+cogs (their rows were on the 2026-11-03 records: Trusty-cogs `d4b5b231`, AAA3A-cogs `a7e2518e`,
+PCXCogs `abc3c496`). CuckooBee's `retrigger` is older still - the `Trusty-cogs-dpy2` record
+`3fcb26a2` noted above.
 The `vex-cogs` repo is configured on Dronefly and SeedWasp but owns no installed cog.

@@ -195,6 +195,18 @@ def audit_service(a: Audit) -> None:
         lambda out: out.strip() in ("enabled", "indirect", "static"),
         "unit is disabled",
     )
+    # The template alone enables nothing: the primary enables each instance
+    # (`systemctl enable red@Dronefly.service`, ...), which is why the template
+    # reports `indirect`. A standby with `indirect` but no instances enabled
+    # would start nothing in a failover.
+    for bot in BOTS:
+        a.expect(
+            "service",
+            f"red@{bot}.service enabled",
+            f"systemctl is-enabled red@{bot}.service || true",
+            lambda out: out.strip() in ("enabled", "indirect", "static"),
+            f"red@{bot}.service is not enabled",
+        )
     a.expect(
         "service",
         "ExecStart runs the monorepo venv",

@@ -185,9 +185,10 @@ id = "retrigger"
 title = "5. retrigger and extendedmodlog (Trusty-cogs)"
 why = """
 retrigger installs a listener that reads every message's text, so it is the cog most sensitive
-to the Message Content intent: test it on Apis (intent on) and note the CuckooBee result
-separately. extendedmodlog is a candidate to drop for core modlog, so a failure there argues for
-dropping it, not for repairing it.
+to the Message Content intent: test it on Apis (intent on). The CuckooBee half (absent intent) is
+optional and only worth walking while some production bot runs without Message Content - none
+does as of 2026-12-27. extendedmodlog is a candidate to drop for core modlog, so a failure there
+argues for dropping it, not for repairing it.
 """
 
 [[section.step]]
@@ -208,7 +209,7 @@ expect = "The trigger is listed, then removed; no traceback."
 [[section.step]]
 id = "retrigger.cuckoobee"
 title = "retrigger degrades quietly without Message Content"
-setup = "CuckooBee, in a server."
+setup = "CuckooBee, in a server, and only while some production bot lacks Message Content (none does as of 2026-12-27) - the absent-intent behaviour itself is covered by `intents.toml`."
 command = "discord: @CuckooBee retrigger list"
 expect = "The command works, and ordinary text never triggers anything (the bot never receives it). No errors in latest.log."
 why_manual = "The no-intent behaviour is a gateway fact."

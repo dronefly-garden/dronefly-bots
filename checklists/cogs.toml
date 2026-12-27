@@ -151,7 +151,7 @@ setup = "Owner only."
 command = "discord: a.botstatus playing online fork check"
 expect = "The bot's presence reads `Playing fork check`."
 why_manual = "Presence is only visible in a Discord client."
-cleanup = "`a.botstatus clear`."
+cleanup = "`a.botstatus clear`; to put a previous status back instead of clearing, use `a.botstatus playing online <text>` - `online` is a subcommand, `a.botstatus playing <text>` is not a thing."
 
 [[section.step]]
 id = "status.loop"
@@ -160,7 +160,7 @@ setup = "Leave the status from the previous step set; do not clear it yet."
 command = "discord: a.restart   then wait for the bot to come back"
 expect = "The same status is back, with no `Traceback` in latest.log (it uses tasks.loop and a startup task)."
 why_manual = "Needs a real restart and the gateway presence."
-cleanup = "`a.botstatus clear`."
+cleanup = "`a.botstatus clear` (or restore a previous status as in the step above)."
 
 [[section.step]]
 id = "status.embed"

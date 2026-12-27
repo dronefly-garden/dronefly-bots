@@ -174,9 +174,10 @@ cleanup = "Delete the posted embed; nothing is stored by this step."
 [[section.step]]
 id = "status.stored"
 title = "Stored global embeds still list and post"
-setup = "Owner only. Stored embeds are what `bonapkey` and `mapkey` use for participants. The installed cog is AAA3A's, so the syntax is `embed list True` / `embed post True <name>`, not Phen's `embed global list` / `embed show` that the README and the participants guide still describe."
+setup = "Owner only. Stored embeds are what `bonapkey` and `mapkey` use for participants. The installed cog is AAA3A's, so the syntax is `embed list True` / `embed post True <name>`, not Phen's `embed global list` / `embed show` that the README and the participants guide still describe. Apis has none stored at either level (checked 2026-12-27), so on a dev instance this step proves nothing unless one is stored first: `a.embed store True False forkcheck json {\"title\": \"Fork check\"}`."
 command = "discord: a.embed list True   then   a.embed post True <name from the list>"
-expect = "The list shows the keys production relies on (`bonapkey`, `mapkey`) if this instance has them; `post` sends the embed."
+expect = "The list shows the keys production relies on (`bonapkey`, `mapkey`) if this instance has them - or `forkcheck` if you just stored one - and `post` sends the embed."
+cleanup = "`a.embed unstore True forkcheck` if you stored one."
 optional = true
 
 [[section]]

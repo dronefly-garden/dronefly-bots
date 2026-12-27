@@ -131,8 +131,9 @@ expect = "The new value is shown. `,restart` and `,inat show home` again if you 
 [[section.step]]
 id = "guild.aliases"
 title = "Place and project aliases resolve"
-command = "discord: ,place add can 6712 / ,place list / ,place can   then   ,project add big 29487 / ,project big"
-expect = "Both aliases appear in their lists and resolve to the right ids in queries."
+command = "discord: ,place add can 6712 / ,place list / ,place can   then   ,project add big 29487 / ,project big   then   ,taxon birds from can"
+expect = "Both aliases appear in their lists and resolve to the right ids; `,taxon birds from can` answers for Canada rather than `Place not found`. The `,place`/`,project` show commands and the query layer resolve aliases through different methods - a 2026-12-27 regression broke the query path (`from <alias>` / `in prj <alias>`) while both show commands still passed."
+cleanup = "`,place remove can` and `,project remove big`."
 
 [[section.step]]
 id = "guild.clear"

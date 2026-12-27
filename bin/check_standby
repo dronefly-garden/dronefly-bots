@@ -101,10 +101,15 @@ class Audit:
             return None
         return done.stdout.strip()
 
-    def compare(self, group: str, name: str, cmd: str) -> None:
-        """Compare a command's output on both hosts."""
+    def compare(
+        self, group: str, name: str, cmd: str, normalize: Callable[[str], str] | None = None
+    ) -> None:
+        """Compare a command's output on both hosts (optionally normalized first)."""
         local = self.sh(cmd)
         remote = self.sh(cmd, remote=True)
+        if normalize is not None:
+            local = None if local is None else normalize(local)
+            remote = None if remote is None else normalize(remote)
         if local is None:
             self.add(group, name, INFO, "not present on the primary")
         elif remote is None:
@@ -138,10 +143,20 @@ def git(*args: str) -> str:
     return "git -c safe.directory='*' " + " ".join(args)
 
 
+def _origin(url: str) -> str:
+    """Compare remotes without the meaningless trailing `/` and `.git`."""
+    return url.strip().rstrip("/").removesuffix(".git")
+
+
 def audit_repos(a: Audit) -> None:
     for repo in REPOS:
         path = f"{RUN_DIR}/{repo}"
-        a.compare("repos", f"{repo} origin", git("-C", path, "remote", "get-url", "origin"))
+        a.compare(
+            "repos",
+            f"{repo} origin",
+            git("-C", path, "remote", "get-url", "origin"),
+            normalize=_origin,
+        )
         a.compare("repos", f"{repo} branch", git("-C", path, "branch", "--show-current"))
         a.compare("repos", f"{repo} HEAD", git("-C", path, "rev-parse", "--short", "HEAD"))
 

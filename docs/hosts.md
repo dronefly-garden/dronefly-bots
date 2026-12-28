@@ -74,6 +74,9 @@ branch. The standby has to mirror what production runs, not an idealised branch.
   Dronefly DB passes `pragma integrity_check`; the pre-copy `PRAGMA wal_checkpoint(TRUNCATE)`
   leaves a 0-byte `-wal` in the tarball (the `-shm`/zero-length `-wal` ride along because the
   bot keeps them open) - see `docs/history/cutover-0.7.md` §7 step 9.
+- Origins: every checkout on both hosts resolves `origin` to `dronefly-garden` (the old
+  `synrg/...` URLs redirect but are not canonical); `check_standby` compares the origins
+  between the hosts, so both were updated together (2026-12-28).
 
 The order that got there, for the record: `cogs.toml` on Apis first (18 passed, 2 accepted
 soft failures, 2 skipped), then §6 aligned this standby at the `v0.7.0.dev1` tag, then §7

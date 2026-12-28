@@ -52,9 +52,10 @@ For each loaded third-party cog:
    broke on the fork, and that none of 1-4 can replace. A forked cog is a repo we then
    own: pin it by commit, record the upstream issue/PR if one exists, keep the patch as
    small as `Red-DiscordBot/DRONEFLY-PATCHES.md` keeps ours (rebase, do not merge; drop it
-   when upstream fixes it), and give it a row in the inventory below. There is no forked
-   cog today: `fifo` used to be one (our Red 3.5 PR branch of Fox-V3) until upstream
-   merged the PR in 2023, which is the outcome to aim for - send the fix upstream.
+   when upstream fixes it), and give it a row in *Forked cogs* below. `wikipedia` is the
+   first one (2026-12-28, see below); `fifo` used to be one (our Red 3.5 PR branch of
+   Fox-V3) until upstream merged the PR in 2023, which is the outcome to aim for - send
+   the fix upstream.
 
 Anything that survives all five is a deliberate, documented exception.
 
@@ -80,6 +81,21 @@ Anything that survives all five is a deliberate, documented exception.
 Every other cog on Dronefly is core Red and out of scope for this plan. The
 *installed* repo list is wider than this (AAA3A, Seina, vex, ...): configured
 repos are not evidence of use, so prune repos that own no loaded cog.
+
+## Forked cogs
+
+| cog | upstream | fork branch | patch | upstream status |
+|---|---|---|---|---|
+| `wikipedia` (Dumbo, SeedWasp) | [PhasecoreX/PCXCogs](https://github.com/PhasecoreX/PCXCogs) | [synrg/PCXCogs `dronefly/3.5`](https://github.com/synrg/PCXCogs/tree/dronefly/3.5) | User-Agent must include a contact URL for Wikimedia; see the fork's `DRONEFLY-PATCHES.md` | not yet reported upstream |
+
+`wikipedia` broke on the Red fork without any change to the cog: aiohttp 3.14.5 sets
+ALPN `http/1.1` in its default SSL context, and Wikimedia's CDN then blocks the cog's
+`Red-DiscordBot/<version>` User-Agent (no contact information, against the Wikimedia
+User-Agent policy) with an HTML 403 robot-policy page. The cog calls `res.json()` on it
+and raises `ContentTypeError`. The patch adds the project URL to the User-Agent. Dumbo
+and SeedWasp run the same interpreter and venv, so both are affected; install
+`wikipedia` from the fork's `dronefly/3.5` branch until the fix is upstream. `remindme`
+needs no patch and stays on upstream PCXCogs.
 
 ## ebird retirement instance
 

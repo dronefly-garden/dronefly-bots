@@ -502,6 +502,10 @@ Decided 2026-12-27, as recommended; recorded in the update at the top.
      install; Downloader installs are planned to return with Red 3.6, whose dependency
      pins match ours. Publishing the 0.7 libraries is wanted independently of that (for
      the discord.py direction). See `dronefly-monorepo/docs/backlog.md` (Parked + Done).
+   - **Follow-up 2026-12-28**: the four libraries are published - `0.7.0.dev1` is on PyPI
+     for `dronefly-core`, `dronefly-discord`, `dronefly-cli`, `dronefly-miner` - so the
+     pinned requirements now resolve. A Downloader install still fails on Red 3.5.26's
+     `filelock==3.16.1` until Red 3.6. Plan: `dronefly-monorepo/docs/roadmap.md`.
 2. **Version name**: deploy `0.7.0.dev1` (recommended; bump to `0.7.0` when we publish) or promote
    to `0.7.0` now. Either way the tag in §5 matches the pyprojects.
    - **Decided: `0.7.0.dev1`**, and the tag is `v0.7.0.dev1` (§5).

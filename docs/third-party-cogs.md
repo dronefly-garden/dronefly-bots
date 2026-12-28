@@ -95,7 +95,10 @@ User-Agent policy) with an HTML 403 robot-policy page. The cog calls `res.json()
 and raises `ContentTypeError`. The patch adds the project URL to the User-Agent. Dumbo
 and SeedWasp run the same interpreter and venv, so both are affected; install
 `wikipedia` from the fork's `dronefly/3.5` branch until the fix is upstream. `remindme`
-needs no patch and stays on upstream PCXCogs.
+needs no patch and stays on upstream PCXCogs. Downloader refuses to install a cog name
+from a second repo while it is installed from the first (`name_already_used`), so
+uninstall `wikipedia` from upstream PCXCogs before installing it from the fork, or move
+both cogs to the fork and drop the upstream repo.
 
 ## ebird retirement instance
 

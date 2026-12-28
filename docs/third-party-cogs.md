@@ -86,13 +86,15 @@ repos are not evidence of use, so prune repos that own no loaded cog.
 
 | cog | upstream | fork branch | patch | upstream status |
 |---|---|---|---|---|
-| `wikipedia` (Dumbo, SeedWasp) | [PhasecoreX/PCXCogs](https://github.com/PhasecoreX/PCXCogs) | [synrg/PCXCogs `dronefly/3.5`](https://github.com/synrg/PCXCogs/tree/dronefly/3.5) | User-Agent must include a contact URL for Wikimedia; see the fork's `DRONEFLY-PATCHES.md` | not yet reported upstream |
+| `wikipedia` (Dumbo, SeedWasp) | [PhasecoreX/PCXCogs](https://github.com/PhasecoreX/PCXCogs) | [synrg/PCXCogs `dronefly/3.5`](https://github.com/synrg/PCXCogs/tree/dronefly/3.5) | User-Agent must include a contact URL for Wikimedia; see the fork's `DRONEFLY-PATCHES.md` | not sent as a PR; report in PhasecoreX's support channel |
 
 `wikipedia` broke on the Red fork without any change to the cog: aiohttp 3.14.5 sets
 ALPN `http/1.1` in its default SSL context, and Wikimedia's CDN then blocks the cog's
 `Red-DiscordBot/<version>` User-Agent (no contact information, against the Wikimedia
 User-Agent policy) with an HTML 403 robot-policy page. The cog calls `res.json()` on it
-and raises `ContentTypeError`. The patch adds the project URL to the User-Agent. Dumbo
+and raises `ContentTypeError`. The patch adds the project URL to the User-Agent. The
+breakage is being reported in PhasecoreX's support channel rather than sent as a PR,
+since a compliant User-Agent has to carry the operator's contact information. Dumbo
 and SeedWasp run the same interpreter and venv, so both are affected; install
 `wikipedia` from the fork's `dronefly/3.5` branch until the fix is upstream. `remindme`
 needs no patch and stays on upstream PCXCogs. Downloader refuses to install a cog name

@@ -200,11 +200,12 @@ See https://github.com/dronefly-garden/dronefly-bots/issues/1 for the history of
 
 - the same cogs from the same repos as Dronefly, with these differences:
     - **say** is installed but **not loaded**
-    - additionally **wikipedia** repo: PCXCogs https://github.com/PhasecoreX/PCXCogs (a perk for
-      servers that have invited this instance instead of Dronefly; see Dumbo's cogs for details)
+    - additionally **wikipedia** repo: PCXCogs fork https://github.com/synrg/PCXCogs (branch
+      `dronefly/3.5`; see `docs/third-party-cogs.md`) - a perk for servers that have invited
+      this instance instead of Dronefly; see Dumbo's cogs for details
     - SeedWasp does **not** have `weather`
     - the shared repos are at Dronefly's commits since the 2026-12-27 alignment; its `wikipedia`
-      is PCXCogs `7454bd2d` (see the table below)
+      is the PCXCogs fork `dronefly/3.5` at `1b6f99f0` (see the table below)
 
 ### Dumbo
 
@@ -256,7 +257,7 @@ See https://github.com/dronefly-garden/dronefly-bots/issues/1 for the history of
     - `-weather` (alias `-we`) provides crowdsourced weather current conditions and forecasts from openweathermap.org
     - registered with Ben's API key, providing up to 1,000 weather API calls per day free and up to $1.50 per day for an additional 1K calls to a max of 2K
     - we don't expect to ever have to dip into the paid limit - if we're wrong about that, we may have to reevaluate offering this one
-- **wikipedia** repo: PCXCogs https://github.com/PhasecoreX/PCXCogs
+- **wikipedia** repo: PCXCogs fork https://github.com/synrg/PCXCogs (branch `dronefly/3.5`; see `docs/third-party-cogs.md`)
     - `-wiki` to perform Wikipedia.org lookups
 - **wdict** repo: SyntheticBee-cogs https://github.com/synrg/SyntheticBee-cogs
     - installed but **not loaded**
@@ -405,7 +406,8 @@ REDBOT_CONFIG=/home/redbot/.config/Red-DiscordBot/config.json \
 | [Fox-V3](https://github.com/Bobloy/Fox-V3) (`master`) | fifo, firstmessage | `93165023` | `93165023` | `93165023` | | | `93165023` | `93165023` (not loaded) |
 | [JackCogs](https://github.com/Jackenmen/JackCogs) (`v3`) | rssnotifier | `61a5fff6` | `61a5fff6` | | | | `61a5fff6` | |
 | [Laggrons-Dumb-Cogs](https://github.com/laggron42/Laggrons-Dumb-Cogs) (`v3`) | say | `acdc1778` | `acdc1778` (not loaded) | `acdc1778` | | | `acdc1778` | |
-| [PCXCogs](https://github.com/PhasecoreX/PCXCogs) (`master`) | wikipedia, remindme | | `7454bd2d` | `7454bd2d` | | | | |
+| [PCXCogs](https://github.com/PhasecoreX/PCXCogs) (`master`) | remindme | | | `7454bd2d` | | | | |
+| [PCXCogs fork](https://github.com/synrg/PCXCogs) (`dronefly/3.5`) | wikipedia | | `1b6f99f0` | `1b6f99f0` | | | | |
 | [Seina-cogs](https://github.com/japandotorg/Seina-Cogs) (`main`) | tags, roleutils | `75e15516` | `75e15516` | `75e15516` | `75e15516` | | `75e15516` | `75e15516` |
 | [Trusty-cogs](https://github.com/TrustyJAID/Trusty-cogs/) (`master`) | extendedmodlog, retrigger, serverstats, welcome, roletools, starboard, weather | `596f3c9c` | `596f3c9c` | `596f3c9c` | `596f3c9c` | | `596f3c9c` | `596f3c9c` (`retrigger` still `3fcb26a2`) |
 | [Toxic-Cogs](https://github.com/NeuroAssassin/Toxic-Cogs) (`master`) | editor, deleter | | | `6ad4ec4a` | `6ad4ec4a` | | | |
@@ -433,4 +435,9 @@ Dumbo and Polistes in a later pass that day, after their 0.7 restarts reported o
 cogs (their rows were on the 2026-11-03 records: Trusty-cogs `d4b5b231`, AAA3A-cogs `a7e2518e`,
 PCXCogs `abc3c496`). CuckooBee's `retrigger` is older still - the `Trusty-cogs-dpy2` record
 `3fcb26a2` noted above.
+On 2026-12-28 Dumbo and SeedWasp moved `wikipedia` from upstream PCXCogs to the
+`PCXCogs-synrg` fork (`dronefly/3.5`), because the cog broke on the Red fork (see
+`docs/third-party-cogs.md`); the recorded commit is `1b6f99f0` and the branch head is
+`83c98eb8`, so their next `[p]repo update` moves them there. Dumbo keeps `remindme` on
+upstream PCXCogs.
 The `vex-cogs` repo is configured on Dronefly and SeedWasp but owns no installed cog.

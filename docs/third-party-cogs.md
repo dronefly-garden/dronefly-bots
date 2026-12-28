@@ -29,7 +29,7 @@ Red" has a small, known surface and the eventual move to Bombus/d.py is simpler.
 | SeedWasp | 54 servers, 5,481 members | in scope, same cogs as Dronefly; merging it onto Dronefly is deferred until well after 0.7 and needs a bot that is *verified* by Discord (none of ours is) |
 | Dumbo | 7 servers, 4,524 members | **best effort only** for 0.7. A possible home for tasks moved off Dronefly/SeedWasp later, but moving one there is real work on a bot with real users, not a free option |
 | Polistes | 7 servers, 5,679 members | same: best effort only for 0.7 |
-| Apis, CuckooBee | the developer, plus the occasional demo to Red cog developers | test beds, not deployments to preserve; their config is years of accumulated cruft |
+| Apis, CuckooBee | the project maintainers, plus the occasional demo to Red cog developers | test beds, not deployments to preserve; their config is years of accumulated cruft |
 
 Cogs that exist only on Dumbo or Polistes (aiart, converters, defender, lockdown, ...) are
 **not** part of the shedding plan. They are checked for fork compatibility (`check_cogs`

@@ -1,11 +1,14 @@
 # dronefly-bots
+Part of the Dronefly Project, developed and maintained by the Dronefly Project team.
+
 Red DiscordBot configurations for Dronefly and associated bots
 
 **Status: the code is pre-production; the bots are not.** The Dronefly repos have no
-feature-complete release yet and no users beyond the developer (no support requests, and
-virtually no issues from anyone else), so commits go straight to `main` with no PR step and
-changes may be disruptive. But the bots have many end users, and "production" in this README
-means those bots running on the primary host, not a stable release. Reach, as reported by
+feature-complete release yet and no users beyond the project maintainers (no support
+requests, and virtually no issues from anyone else), so commits go straight to `main` with
+no PR step and changes may be disruptive. But the bots have many end users, and
+"production" in this README means those bots running on the primary host, not a stable
+release. Reach, as reported by
 the operator on 2026-12-25:
 
 | bot | servers | members | 0.7 scope |
@@ -14,7 +17,7 @@ the operator on 2026-12-25:
 | SeedWasp | 54 | 5,481 | in scope, same cogs as Dronefly; merging it onto Dronefly is deferred until well after 0.7 and needs a bot that is *verified* by Discord |
 | Polistes | 7 | 5,679 | best effort only |
 | Dumbo | 7 | 4,524 | best effort only |
-| Apis, CuckooBee | - | - | the developer's own dev instances; almost no other use |
+| Apis, CuckooBee | - | - | the project's own dev instances; almost no other use |
 
 Back up before touching a live instance (`bin/backup_redbot`) and prove a release on Apis
 or CuckooBee first.
@@ -323,7 +326,7 @@ See https://github.com/dronefly-garden/dronefly-bots/issues/1 for the history of
 
 - **Operator:** `@SyntheticBee` on Discord (GitHub: @synrg)
 - **Public:** no
-- **Purpose:** release checks. A personal dev instance with almost no use by anyone but the
+- **Purpose:** release checks. A development instance with almost no use by anyone but the
   operator; its config was probably copied from CuckooBee at some point and manually aligned
   with it.
 - **Prefixes:** `a.`
@@ -352,9 +355,9 @@ See https://github.com/dronefly-garden/dronefly-bots/issues/1 for the history of
 
 - **Operator:** `@SyntheticBee` on Discord (GitHub: @synrg)
 - **Public: no**
-- **Purpose:** development. The operator's personal dev bot, and the only dev instance for
-  most of its history; occasionally shown to the Red and Red cog developer communities, and
-  otherwise used by nobody else.
+- **Purpose:** development. The project's dev bot, and the only dev instance for most of its
+  history; occasionally shown to the Red and Red cog developer communities, and otherwise used
+  by nobody else.
 - **Prefixes:** `c.` (DMs only: with no Message Content intent, in a server it hears only
   messages that mention it, e.g. `@CuckooBee ping`)
 - **Run from:** a console via `bin/cuckoobee.sh`, not systemd
@@ -414,7 +417,7 @@ REDBOT_CONFIG=/home/redbot/.config/Red-DiscordBot/config.json \
 | [tmerc-cogs](https://github.com/tmercswims/tmerc-cogs) (`v3`) | randimals | | | `b3a9ab5e` | | | | |
 | [SyntheticBee-cogs](https://github.com/synrg/SyntheticBee-cogs) (`main`) | wdict (not loaded) | | | `d82514ea` | | | | |
 
-Apis and CuckooBee are the developer's own instances (see their sections), and their
+Apis and CuckooBee are the project's own instances (see their sections), and their
 Downloader records carry years of cruft that is deliberately left out of the table: on
 CuckooBee, `extendedmodlog` from `Trusty-cogs-dpy2` (`3d61b256`), `sync` from
 `fluffycogs-dpy2` (`669c2a5a`) and `ebirdcog` from `Quaggagriff`, none of which is a

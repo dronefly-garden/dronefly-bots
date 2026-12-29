@@ -5,10 +5,10 @@ by a human against a live bot.
 
 ## Why these exist
 
-The suite (core 175, discord 47, bot 47, CLI 15) covers domain logic: settings
-precedence, alias CRUD, profile formatting, `member_event` derivation,
-TOML/JSON round-trips, the migration cookie, per-instance isolation and DB path
-wiring — all against synthetic fixtures.
+The suites cover domain logic: settings precedence, alias CRUD, profile
+formatting, `member_event` derivation, TOML/JSON round-trips, menu state
+snapshots and session hooks, the migration cookie, per-instance isolation and DB
+path wiring — all against synthetic fixtures.
 
 The long-term plan is to keep pushing behaviour down into those layers so the
 manual surface shrinks. Until then, a human has to confirm the seams:
@@ -27,6 +27,7 @@ belong here.
 | checklist | when | time |
 |---|---|---|
 | `config-layer.toml` | any release touching `inatcog` store/workspace, `dronefly-core` workspace, or the Red `settings.json` import | 30-40 min |
+| `menus.toml` | any release touching command menus, `inatcog/menu_sessions.py`, `dronefly-discord/menus.py`, or the workspace `menu_sessions` table | 15-25 min + optional soak |
 | `smoke.toml` | routine dev releases that do not touch the config layer | 5-10 min |
 | `intents.toml` | any release touching `inatcog/info.json`, `inatcog/intents.py`, or the autoobs / dot_taxon / user-list notices | 10 min |
 | `cogs.toml` | after any Red fork rebase or Python/aiohttp bump, and before enabling a third-party cog on Dronefly; start with `bin/check_cogs <Instance>` | 20-30 min + a day of soak |
@@ -115,7 +116,8 @@ instead, which is handy for pasting into a tracker.
    (pytest-recording or a stub `INatAPI`) so `is_member()` and the badge embed
    become unit-testable end to end.
 4. **Restart persistence.** Open, close and reopen the same DB file around a
-   write; that is the mechanical part of "survives a restart".
+   write; that is the mechanical part of "survives a restart". The live process,
+   gateway and message side stays in `menus.toml` and `smoke.toml`.
 5. **Failure paths.** `SchemaVersionError` and the `CheckFailure` surface are
    already unit-tested; wire them into the harness so the optional section 6
    steps can be retired.

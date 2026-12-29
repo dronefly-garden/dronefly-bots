@@ -40,6 +40,7 @@ the release's blast radius:
 
 ```bash
 bin/run_checklist checklists/config-layer.toml          # config/workspace changes
+bin/run_checklist checklists/menus.toml                 # menu controls, persistence, reload
 bin/run_checklist checklists/smoke.toml                 # routine dev releases
 bin/run_checklist checklists/intents.toml               # optional privileged intents (needs CuckooBee)
 bin/run_checklist checklists/cogs.toml                  # third-party cogs on the Red fork
@@ -123,9 +124,8 @@ development instances run from a console.
 - **cleanup** core (requires Manage Messages permission)
 - **commandstats** repo: Flare-Cogs https://github.com/flaree/Flare-Cogs
     - `,cmd` for usage counts (owner only)
-    - `inatcog` dispatches `commandstats_action` events for `,taxon` display reaction buttons:
-        - `react taxonomy`, `react self`, `react user`, `react home`, `react place`
-    - these reactions are counted in `,cmd` output
+    - `inatcog` dispatches `commandstats_action` events for automatic observer/taxon displays
+      (autoobs and `.taxon.`); menu interactions are Discord components, not counted reactions
 - **downloader** core
 - **ebirdcog** repo: Dronefly https://github.com/dronefly-garden/dronefly
     - discontinued, kept frozen
@@ -337,7 +337,7 @@ See https://github.com/dronefly-garden/dronefly-bots/issues/1 for the history of
   the optional privileged intents (`Guild Members`, `Message Content`) are available without
   the privileged-intent review, which is irreversible once triggered.
 - The release checklists in [checklists/](checklists/) target it: `config-layer.toml`,
-  `smoke.toml`, `cogs.toml` and the enabled half of `intents.toml`.
+  `menus.toml`, `smoke.toml`, `cogs.toml` and the enabled half of `intents.toml`.
 
 #### cogs
 

@@ -1,0 +1,163 @@
+name = "menus"
+title = "Posted menus: controls, restart persistence, reload and cleanup"
+bot = "Apis"
+estimate = "15-25 min (required steps + pre-flight), plus optional expiry/soak checks"
+release = "Any release touching inatcog menu_sessions or command menus, dronefly-discord menus, or the workspace menu_sessions table"
+why = """
+The automated suites cover the state serializers, session-store controller, hook calls, restore
+decisions and stale-menu guards against synthetic fixtures. What they cannot prove is the live
+seam: real Discord component interactions, a real posted message across a process restart, a real
+reload, live iNat responses and the actual guild permissions. This checklist covers both the
+reaction-menu retirement (no reaction controls remain) and posted TaxonMenu/CountMenu persistence.
+Conventions: `discord:` commands are typed in the test guild as Apis (`a.` prefix). `shell:` paths
+use Apis's Red data dir: `~/.local/share/Red-DiscordBot/data/Apis/cogs/INatCog/workspace.db` and
+`~/.local/share/Red-DiscordBot/data/Apis/core/logs/latest.log` (`previous.log` is the run before
+the last start). Substitute your test instance if it differs.
+"""
+
+[[preflight]]
+title = "Back up"
+command = "shell: bin/backup_redbot"
+expect = "Completes; note the newest backup path."
+
+[[preflight]]
+title = "Deploy and restart"
+command = "shell: grep -E 'Workspace DB|Loaded packages|CRITICAL' ~/.local/share/Red-DiscordBot/data/Apis/core/logs/latest.log"
+expect = "Workspace DB line present, `inatcog` in the Loaded packages line, no CRITICAL. Pull the candidate commit, then `a.restart` if Apis is running (the wrapper relaunches Red) or start it with `bin/apis.sh` if it is down."
+
+[[preflight]]
+title = "Confirm the runtime table and record the baseline"
+command = "shell: sqlite3 -readonly ~/.local/share/Red-DiscordBot/data/Apis/cogs/INatCog/workspace.db \"select name from sqlite_master where type='table' and name='menu_sessions';\" && sqlite3 -readonly ~/.local/share/Red-DiscordBot/data/Apis/cogs/INatCog/workspace.db \"select message_key, menu_kind, length(state_blob), expires_at from menu_sessions;\" && sqlite3 -readonly ~/.local/share/Red-DiscordBot/data/Apis/cogs/INatCog/workspace.db \"select * from schema_meta;\""
+expect = "`menu_sessions` is listed, its existing rows (if any) are noted, and schema_meta still reads `1|5|<timestamp>`. On a clean table the row list is empty; record any baseline rows so later counts are unambiguous."
+
+[[preflight]]
+title = "Start with a clean log and a throwaway channel"
+command = "shell: grep -c Traceback ~/.local/share/Red-DiscordBot/data/Apis/core/logs/latest.log"
+expect = "0. Use the dev/test guild channel; note the command owner account and, for the optional permission step, a second known iNat account."
+
+[[section]]
+id = "controls"
+title = "1. Reaction-menu retirement check"
+why = """
+Every remaining reaction control was replaced by a view (select or buttons) and the reaction
+machinery was deleted. The visible check is that messages carry components and no reactions.
+"""
+
+[[section.step]]
+id = "controls.taxon"
+title = "Taxon displays use buttons only, with no reactions"
+command = "discord: a.taxon birds"
+expect = "The taxon embed is posted with its menu buttons (taxonomy T and the social user/home/place controls as applicable). There are no reaction icons under the message; clicking a button updates the display without adding a reaction."
+
+[[section.step]]
+id = "controls.search"
+title = "Site search uses a select menu and opens a result in a new display"
+command = "discord: a.search site birds   then select one result from the menu"
+expect = "A SearchMenu is posted with a result select and Stop (plus Back/Forward when there are multiple pages). Selecting a result opens the matching taxon/project/place/user display; the search message and the new display have no reaction controls. `a.search taxa birds` behaves the same way."
+
+[[section.step]]
+id = "controls.last"
+title = "Last rank lookups use the normal taxon display, not reactions"
+setup = "Post an iNaturalist observation link or a `.taxon birds.` message in the channel first so `a.last obs family` / `a.last taxon family` has history to find."
+command = "discord: a.last obs family   then   a.last taxon family"
+expect = "A TaxonMenu-style display opens with buttons and no reaction controls (bridged to the `taxon` command), or the existing brief error if history has no matching taxon."
+
+[[section.step]]
+id = "controls.lists"
+title = "Community lists page with buttons for any guild member"
+command = "discord: a.topobs birds   then   a.user list   then   a.inat inspect <a bot message id>"
+expect = "`a.topobs` (when the leaderboard has more than one page) shows Back/Forward/Stop buttons; `a.user list` pages similarly; `a.inat inspect` shows the inspected embed pages with buttons and no separate reaction-dump pages. Another guild member can page the community lists; no reaction controls are present."
+
+[[section.step]]
+id = "controls.notices"
+title = "Cancel/keep notices no longer add reactions"
+command = "discord: a.taxon list birds   then   a.life my   then   a.bonap <a vascular plant>"
+expect = "`taxon list` and `life` show their TaxonListMenu controls; `bonap` notices are plain messages or a Stop-button view. Pressing Stop dismisses where offered; no message gains a reaction button, and no cancel/keep reaction is added."
+
+[[section]]
+id = "persistence"
+title = "2. Posted community menu persistence"
+why = """
+The store, serializer and restore logic are unit-tested; this section proves the live message,
+gateway dispatch and real process restart together.
+"""
+
+[[section.step]]
+id = "persistence.taxon-row"
+title = "A TaxonMenu records a session row"
+command = "discord: a.taxon birds   (note the message id)   then   shell: sqlite3 -readonly ~/.local/share/Red-DiscordBot/data/Apis/cogs/INatCog/workspace.db \"select message_key, menu_kind, length(state_blob), expires_at from menu_sessions order by created_at desc limit 1;\""
+expect = "One row whose key ends with the channel and message ids, `menu_kind` is `taxon`, `state_blob` has non-zero length, and `expires_at` is roughly 24 hours ahead. The message shows the menu buttons and no reactions."
+
+[[section.step]]
+id = "persistence.taxon-state"
+title = "Changing the menu updates the persisted state"
+command = "discord: press the taxonomy T button on the TaxonMenu, then   shell: sqlite3 -readonly ~/.local/share/Red-DiscordBot/data/Apis/cogs/INatCog/workspace.db \"select message_key, updated_at, expires_at, length(state_blob) from menu_sessions order by updated_at desc limit 1;\""
+expect = "The embed changes (ancestors toggled) and `updated_at`/`expires_at` move forward; `state_blob` remains non-zero. No traceback."
+
+[[section.step]]
+id = "persistence.taxon-restart"
+title = "The TaxonMenu survives a real restart"
+command = "discord: a.restart   then, once the bot is back,   shell: grep -E 'Restored [0-9]+ posted menu session|Traceback' ~/.local/share/Red-DiscordBot/data/Apis/core/logs/latest.log"
+expect = "The log reports `Restored N posted menu session(s)` for the expected number of persisted menus (at least 1) and no Traceback. The original message is still present with its buttons; pressing a button on it now works and the row's `expires_at` refreshes to roughly 24 hours from the new interaction."
+
+[[section.step]]
+id = "persistence.image"
+title = "A taxon image menu survives with its selected image"
+command = "discord: a.taxon image <a taxon with multiple photos>   then select/step to a non-default image   then   a.restart"
+expect = "After the restart the restored image menu still shows the selected image/default selection and its next/back/select controls work. No traceback."
+
+[[section.step]]
+id = "persistence.count"
+title = "A CountMenu survives a restart"
+command = "discord: a.tabulate birds by me   then press the user button to change the count table   then   a.restart   then press a social button on the restored message"
+expect = "The row has `menu_kind` `count`; after the restart the CountMenu is restored and pressing a social button updates the count state (the user list includes your account as expected). No traceback."
+
+[[section.step]]
+id = "persistence.reload"
+title = "A cog reload revives live menus without replacing them"
+command = "discord: note `grep -c 'Restored [0-9]\\+ posted menu session' latest.log`; then   a.reload inatcog; then press a button on the live menu; then   shell: grep -c 'Restored [0-9]\\+ posted menu session' latest.log"
+expect = "The button still works after `a.reload inatcog`, the row remains, and the `Restored` count does not increase during the reload (the live-view registry skipped restoring it). No traceback."
+
+[[section.step]]
+id = "persistence.cleanup-stop"
+title = "Stop deletes the menu session"
+command = "discord: press Stop on a persisted menu"
+expect = "The menu message is dismissed/deleted, its `menu_sessions` row is gone, and no Traceback appears."
+
+[[section.step]]
+id = "persistence.cleanup-delete"
+title = "Deleting a menu message clears its session row"
+command = "discord: delete another persisted menu message in Discord, wait a moment, then query its key with sqlite3"
+expect = "The row for the deleted message is gone via `on_raw_message_delete` and no Traceback appears."
+
+[[section.step]]
+id = "persistence.scope"
+title = "Owner-only paginated menus are not persisted"
+command = "discord: a.taxon list birds   and/or   a.obs search birds   then   shell: sqlite3 -readonly ~/.local/share/Red-DiscordBot/data/Apis/cogs/INatCog/workspace.db \"select count(*) from menu_sessions;\""
+expect = "The owner-only TaxonListMenu/ObservationSearchMenu displays show their controls, but no new `menu_sessions` row is created for them; the count is unchanged from before the commands."
+
+
+[[section.step]]
+id = "persistence.expired"
+optional = true
+title = "An expired session is discarded and its message sealed at startup"
+setup = "Use `a.shutdown` (the wrapper stops on it; do not use `,restart`), pick one session row, and set its `expires_at` to a past timestamp with sqlite3 before starting `bin/apis.sh`."
+command = "shell: sqlite3 ~/.local/share/Red-DiscordBot/data/Apis/cogs/INatCog/workspace.db \"update menu_sessions set expires_at='2000-01-01T00:00:00+00:00' where message_key='<key>';\"   then start with bin/apis.sh"
+expect = "The old message's components are cleared (view=None), its row is gone, and latest.log has no Traceback. This proves the startup cleanup + seal path."
+cleanup = "None for the DB; the old menu cannot be used again."
+
+[[section.step]]
+id = "persistence.soak"
+optional = true
+title = "An untouched menu times out after 24 hours"
+command = "discord: leave a TaxonMenu idle for more than 24 hours, then inspect it and sqlite3 menu_sessions"
+expect = "The message has no components and its row is gone; no Traceback. This is the natural timeout path (the constants are 24 hours for community menus)."
+
+[[section.step]]
+id = "persistence.permissions"
+optional = true
+title = "Permissions and author binding survive a restart"
+setup = "A second Discord account that is a known iNat user in the guild; the original author account remains available."
+command = "discord: on a restored TaxonMenu/CountMenu, have the second account press a social button, then have it press an owner-only button; have the original author press an owner-only button"
+expect = "The second account's social button succeeds; the owner-only button is refused with an ephemeral message for the second account; the original author can use the owner-only button. This checks the restored author/workspace context, not just the rendered embed."
+

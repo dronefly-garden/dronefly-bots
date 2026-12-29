@@ -126,14 +126,6 @@ command = "discord: a.cmd csv"
 expect = "A CSV file is attached (this is the pandas path, and pandas is at 3.1.1 on the fork)."
 
 [[section.step]]
-id = "stats.action"
-title = "inatcog reaction events reach commandstats"
-setup = "Apis, a guild with the reaction buttons enabled."
-command = "discord: a.taxon <any taxon>, press one of the taxonomy/self/user/home/place buttons   then   a.cmd session"
-expect = "A `react ...` row is counted."
-why_manual = "Needs a real reaction on a real message."
-
-[[section.step]]
 id = "stats.botstats"
 title = "serverstats botstats still reads uptime and the cog paths"
 command = "discord: a.botstats"

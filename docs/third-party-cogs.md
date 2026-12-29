@@ -72,7 +72,7 @@ Anything that survives all five is a deliberate, documented exception.
 | extendedmodlog | Trusty-cogs | shunt command logging to a mods-only channel | **drop or replace with core modlog** - we barely watch it |
 | botstatus | Dav-Cogs | `,botstatus playing online ...` | **inline** - our own status handling |
 | commandstats | Flare-Cogs | `,cmd` usage counts (owner only) | **inline** - collect our own command stats; see the `dronefly-monorepo/docs/backlog.md` entry on a stats module of our own |
-| serverstats | Trusty-cogs | counts reaction-button events our cog emits | **inline** - same stats story as commandstats |
+| serverstats | Trusty-cogs | counts message/reaction events (our menu actions are no longer reactions) | **inline** - same stats story as commandstats |
 | say | Laggrons-Dumb-Cogs | `,say #chan text`; installed from the `v3` branch | **inline or move to Dumbo** - trivial to own |
 | fifo | Fox-V3 | scheduled `,ebird hybrids` runs per channel/location; installed from upstream `master` (our Red 3.5 PR was merged in 2023) | **sunset with ebirdcog** - see *ebird retirement instance* below |
 | retrigger | Trusty-cogs | experimental `,tbird` = `,t` + `,xcsp` | **inline with tags** - it is auxiliary to `tags`: `,tbird` is a command chain (`t` then `xcsp` on the same taxon query). Native TagScript support in Dronefly (the `tags` inlining) can handle command chains too, retiring both cogs at once (noted 2026-12-27) |

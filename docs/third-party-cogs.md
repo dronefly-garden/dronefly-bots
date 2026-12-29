@@ -111,7 +111,9 @@ is off), which is a Red-core lookup detail rather than a declared privileged req
 **Implication:** if we ever run an instance without privileged intents, `retrigger` and
 `welcome` will fail to load as-is (and `serverstats`/`extendedmodlog`/`embedutils` degrade
 where their optional paths are used); retiring or inlining those cogs belongs to this
-shedding plan, not to an `inatcog` intent cleanup.
+shedding plan, not to an `inatcog` intent cleanup. Our own `inatcog` split is parked
+separately in `dronefly-monorepo/docs/inatcog-split.md` (base cog without privileged
+intents, membership/events cog, auto-responders cog).
 
 ## Forked cogs
 

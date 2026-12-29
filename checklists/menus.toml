@@ -52,8 +52,8 @@ expect = "The taxon embed is posted with its menu buttons (taxonomy T and the so
 [[section.step]]
 id = "controls.search"
 title = "Site search uses a select menu and opens a result in a new display"
-command = "discord: a.search site birds   then select one result from the menu"
-expect = "A SearchMenu is posted with a result select and Stop (plus Back/Forward when there are multiple pages). Selecting a result opens the matching taxon/project/place/user display; the search message and the new display have no reaction controls. `a.search taxa birds` behaves the same way."
+command = "discord: a.search site birds   then select one result and press the white check-mark button"
+expect = "A SearchMenu is posted with a result select, a white check-mark action button and Stop (plus Back/Forward when there are multiple pages). Selecting a result records it without opening anything; pressing the check-mark button opens the matching taxon/project/place/user display. Neither message has reaction controls. `a.search taxa birds` behaves the same way."
 
 [[section.step]]
 id = "controls.last"

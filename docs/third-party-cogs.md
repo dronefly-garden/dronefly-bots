@@ -6,7 +6,9 @@ This is a downstream consequence of running our own Red fork; it is not part of 
 current release. The fork-compatibility half is now automated and checklisted (see
 *Fork-compatibility risk*); the shedding itself has not started. The parked
 `dronefly-monorepo/docs/inatcog-split.md` proposes folding `welcome` into our own
-membership/events cog rather than keeping it as a loose third-party dependency.
+membership/events cog rather than keeping it as a loose third-party dependency. The
+parked `dronefly-monorepo/docs/tags-retirement.md` is the detailed replacement and
+retirement plan for `tags` and `retrigger`.
 
 ## Why
 
@@ -66,7 +68,7 @@ Anything that survives all five is a deliberate, documented exception.
 
 | cog | repo | what we use it for | tentative disposition |
 |---|---|---|---|
-| **tags** | Seina-cogs (docs say phen-cogs) | `,tags`; documented for participants as custom commands | **inline** - strongly attached. Long term: depend on TagScript alone and use it in our own commands (cleaner once we are on pure d.py/Bombus). Cover command chains in the same work; that also retires `retrigger` |
+| **tags** | Seina-cogs (docs say phen-cogs) | `,tags`; documented for participants as custom commands | **inline/retire into first-party resources** - strongly attached, but the long list is poorly discoverable and maintained by hand. Long term: replace useful links with native source-first resource discovery and autocomplete rather than depend on TagScript; detailed plan in `dronefly-monorepo/docs/tags-retirement.md`. Cover command chains in the same work; that also retires `retrigger` |
 | **welcome** | Trusty-cogs | `,help welcomeset`; arrival/departure messages | **fold into our membership/events cog** - the parked `dronefly-monorepo/docs/inatcog-split.md` puts member arrival/departure signaling in that cog alongside member management, instead of depending on a third-party cog that not every bot operator has and that strictly requires Guild Members. See *Privileged-intent dependencies* below |
 | rss | aikaterna-cogs | journal/project Atom feeds | **move to Dumbo** + sunset notice |
 | rssnotifier | JackCogs | ping a role when a feed updates | **move to Dumbo** + sunset notice (pairs with rss) |
@@ -77,7 +79,7 @@ Anything that survives all five is a deliberate, documented exception.
 | serverstats | Trusty-cogs | counts message/reaction events (our menu actions are no longer reactions) | **inline** - same stats story as commandstats. Optional Members/Presences; see below |
 | say | Laggrons-Dumb-Cogs | `,say #chan text`; installed from the `v3` branch | **inline or move to Dumbo** - trivial to own |
 | fifo | Fox-V3 | scheduled `,ebird hybrids` runs per channel/location; installed from upstream `master` (our Red 3.5 PR was merged in 2023) | **sunset with ebirdcog** - see *ebird retirement instance* below |
-| retrigger | Trusty-cogs | experimental `,tbird` = `,t` + `,xcsp` | **inline with tags** - it is auxiliary to `tags`: `,tbird` is a command chain (`t` then `xcsp` on the same taxon query). Native TagScript support in Dronefly (the `tags` inlining) can handle command chains too, retiring both cogs at once (noted 2026-12-27). **Requires Guild Members + Message Content** to load; see below |
+| retrigger | Trusty-cogs | experimental `,tbird` = `,t` + `,xcsp` | **inline/retire with tags** - it is auxiliary to `tags`: `,tbird` is a command chain (`t` then `xcsp` on the same taxon query). Native first-party commands/resources replace command chains, retiring both cogs at once; detailed plan in `dronefly-monorepo/docs/tags-retirement.md` (noted 2026-12-27). **Requires Guild Members + Message Content** to load; see below |
 | embedutils | AAA3A-cogs (docs say phen-cogs) | stored global embeds for `bonapkey`, `mapkey`: `embed list True` / `embed post True <name>` in the installed cog | **inline or drop** - we generate embeds already; fix the docs' syntax either way. Optional Message Content for copying/editing messages; see below |
 | timezone | aikaterna-cogs | `,time me` / `,time compare` | **move to Dumbo** or inline if used on Dronefly servers |
 
@@ -309,10 +311,11 @@ it parked in `dronefly-monorepo/docs/backlog.md`.
    drop `fifo` from the main bots.
 5. Only then start inlining (tags/TagScript last - it is the most valuable and the
    most entangled with the participant docs). Do `retrigger` in the same step: native
-   TagScript support is where command chains (`[p]tbird` = `[p]t` + `[p]xcsp`) belong, so the
-   two cogs can go together. `welcome` retires by folding member arrival/departure
-   signaling into our membership/events cog when the parked `inatcog-split.md` is picked
-   up.
+   first-party commands/resources replace command chains (`[p]tbird` = `[p]t` + `[p]xcsp`),
+   so the two cogs can go together; use `dronefly-monorepo/docs/tags-retirement.md` as
+   the detailed source-first replacement plan. `welcome` retires by folding member
+   arrival/departure signaling into our membership/events cog when the parked
+   `inatcog-split.md` is picked up.
 
 ## Guardrail
 

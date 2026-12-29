@@ -1,6 +1,7 @@
 # Plan: shed third-party Red cogs
 
-Status: **compatibility testing in place** (2026-12-25); retirement work still parked.
+Status: **compatibility testing in place** (2026-12-25; auxiliary-bot pass 2026-12-29);
+retirement work still parked.
 This is a downstream consequence of running our own Red fork; it is not part of the
 current release. The fork-compatibility half is now automated and checklisted (see
 *Fork-compatibility risk*); the shedding itself has not started.
@@ -217,6 +218,42 @@ acting on:
   switched off, as are four cogs on CuckooBee; `check_cogs` now says so. On CuckooBee that,
   and its records for repos no longer configured (`Trusty-cogs-dpy2`, `fluffycogs-dpy2`,
   `Quaggagriff`), is leftover cruft, not configuration to preserve or test.
+
+### Auxiliary-bot runtime pass, 2026-12-29 (Dumbo, Polistes)
+
+The 0.7 QA and the manual `cogs.toml` walk cover Dronefly's cog set (on Apis) and
+SeedWasp's; Dumbo and Polistes carry a wider, partly different set that was never
+exercised. On 2026-12-29 the automated half and a live probe of every outbound API those
+extra cogs use were run against the fork (`ed393aea`, Python 3.11.15, aiohttp 3.14.5):
+
+- `check_cogs Dumbo --resolve 3.12 3.13 3.14` (23 installed, 22 loaded; `wdict` idle) and
+  the same for Polistes (11) are **all ok**: every cog imports, metadata admits the fork
+  and the requirements resolve. Watch-list hits are the known ones only - `serverstats` on
+  both (timezone-aware `bot.uptime`; private `_cog_mgr`) and `utcnow` in `defender` and
+  `roleutils` (Python 3.12+ deprecation, fine on 3.11).
+- Import checks cannot see wikipedia's failure mode (an HTTP API rejecting the aiohttp
+  default `Python/3.11 aiohttp/3.14.5` User-Agent and returning HTML, so `res.json()`
+  raises `ContentTypeError`). Probing the extra cogs' endpoints live with the same aiohttp
+  found no new break of that kind, and these pre-existing upstream ones:
+
+| cog (bot) | what was found | disposition |
+|---|---|---|
+| **dictionary** (Dumbo) | `api.dictionaryapi.dev` returns HTML intermittently - the wikipedia failure shape. Three uncaught `ContentTypeError`s in the logs (2026-08-21, 2026-10-02, 2026-11-08); the endpoint answers JSON today | watch; report upstream, do not fork for it |
+| **aiart** (Dumbo) | both backends are dead upstream: `api.luan.tools` has no DNS and `waifus-api.nemusona.com` fails TLS verification (curl and aiohttp alike; the same `nemu` error is in the logs from 2025-09-15). `danbooru` answers Cloudflare 403 HTML to aiohttp, which the cog handles by status. No config on Dumbo (disabled by default) | drop when convenient (decision-tree step 1) |
+| **randimals** (Dumbo) | `-cat`/`-koala` come back 404 from `cdn.some-random-api.com`; `-duck`'s URL is `http://` and the cog's `HEAD` gets a 301 with no `content-length`. Both end in the cog's own "unable to get ... picture", not an exception; the other seven animals work | leave (graceful) |
+| **defender** (Polistes) | its only outbound call is the Perspective API with a per-guild token, and `cogs/Defender/settings.json` is `{}` so that path is inactive. Its pinned deps (`emoji~=1.6.3`, `pydantic~=2.7.2`, `regex==2022.4.24`) still resolve | leave |
+| **roletools, roleutils, starboard, calculator, converters, firstmessage, remindme, seen, timestamps, deleter, editor, lockdown** | no outbound HTTP; import ok; no runtime errors in the logs (one 2025-12-03 `roletools select` validation error from Discord's option-length limit) | leave |
+| **extendedmodlog** (shared; symptom on Polistes) | 1,271 `on_guild_role_update` 429s from Discord's audit-log endpoint since 2025-11-15, last on 2026-12-26 - rate limiting during bulk role changes, not a fork break | leave (log noise) |
+| **weather** (Dumbo) | discontinued and uninstalled 2026-12-29: its openweathermap.org API key had stopped working some time before and nobody used it. Removed from the README inventory | dropped |
+
+Not a cog failure: `,cmd` (commandstats, at the same commit on Dronefly and Dumbo) raised
+`discord.errors.Forbidden: 403 Forbidden (error code: 50013): Missing Permissions` on
+Dumbo when sending the menu embed (2026-12-29 04:43:51) - Dumbo lacked the channel
+permissions in the Dronefly-server channel it was tried in.
+
+Still not covered: the manual `cogs.toml` walk (a command per cog, listeners/loops over a
+restart and a soak day) has not been run on Dumbo or Polistes; best-effort scope leaves
+it parked in `dronefly-monorepo/docs/backlog.md`.
 
 ## Early next steps (when unparked)
 

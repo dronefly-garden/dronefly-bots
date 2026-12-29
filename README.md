@@ -202,9 +202,9 @@ See https://github.com/dronefly-garden/dronefly-bots/issues/1 for the history of
     - **say** is installed but **not loaded**
     - additionally **wikipedia** repo: PCXCogs https://github.com/PhasecoreX/PCXCogs (a perk for
       servers that have invited this instance instead of Dronefly; see Dumbo's cogs for details)
-    - SeedWasp does **not** have `weather`
-    - the shared repos are at Dronefly's commits since the 2026-12-27 alignment; its `wikipedia`
-      is PCXCogs `f0601ebf` (see the table below)
+    - the shared repos are at Dronefly's commits since the 2026-12-27 alignment, except that
+      `embedutils` has moved to AAA3A-cogs `fdd894de` (2026-12-29) and `ebirdcog` to Dronefly
+      `ae1064ef`; its `wikipedia` is PCXCogs `f0601ebf` (see the table below)
 
 ### Dumbo
 
@@ -216,10 +216,10 @@ See https://github.com/dronefly-garden/dronefly-bots/issues/1 for the history of
 #### cogs
 
 - cogs shared with Dronefly or SeedWasp, from the same repos at the same commits (since the
-  2026-12-27 alignment):
+  2026-12-27 alignment; `embedutils` moved to AAA3A-cogs `fdd894de` on 2026-12-29):
   `botstatus cleanup commandstats downloader embedutils extendedmodlog`
   `fifo modlog permissions retrigger say serverstats tags timezone`
-- plus additional cogs listed below, including `weather`, which only Dumbo has
+- plus additional cogs listed below
 - **aiart** repo: kaogurai-cogs https://github.com/kaogurai/cogs
     - whole cog is disabled by default
     - currently in evaluation on one server, on which many commands are disabled because they didn't produce useful results, or else produced largely nsfw images
@@ -252,10 +252,9 @@ See https://github.com/dronefly-garden/dronefly-bots/issues/1 for the history of
     - `-timestamp` (alias `-timestamps`) to produce a Discord timestamp
 - **trivia** core
     - set up on `#trivia` channel in iNat Discord server; instructions are pinned
-- **weather** repo: Trusty-cogs https://github.com/TrustyJAID/Trusty-cogs/
-    - `-weather` (alias `-we`) provides crowdsourced weather current conditions and forecasts from openweathermap.org
-    - registered with Ben's API key, providing up to 1,000 weather API calls per day free and up to $1.50 per day for an additional 1K calls to a max of 2K
-    - we don't expect to ever have to dip into the paid limit - if we're wrong about that, we may have to reevaluate offering this one
+- **weather** — discontinued and uninstalled 2026-12-29. It was a Trusty-cogs cog
+  (`-weather`, alias `-we`, for openweathermap.org) whose API key had stopped working
+  some time before; nobody used it, so it was dropped rather than repaired.
 - **wikipedia** repo: PCXCogs https://github.com/PhasecoreX/PCXCogs
     - `-wiki` to perform Wikipedia.org lookups
 - **wdict** repo: SyntheticBee-cogs https://github.com/synrg/SyntheticBee-cogs
@@ -397,17 +396,17 @@ REDBOT_CONFIG=/home/redbot/.config/Red-DiscordBot/config.json \
 
 | repo (branch) | cogs | Dronefly | SeedWasp | Dumbo | Polistes | Pickerel | Apis | CuckooBee |
 |---|---|---|---|---|---|---|---|---|
-| [AAA3A-cogs](https://github.com/AAA3A-AAA3A/AAA3A-cogs) (`main`) | embedutils, calculator, dictionary, seen | `49a6021a` | `49a6021a` | `49a6021a` | `49a6021a` | | `49a6021a` | `49a6021a` |
+| [AAA3A-cogs](https://github.com/AAA3A-AAA3A/AAA3A-cogs) (`main`) | embedutils, calculator, dictionary, seen | `49a6021a` | `fdd894de` | `fdd894de` | `49a6021a` | | `49a6021a` | `49a6021a` |
 | [aikaterna-cogs](https://github.com/aikaterna/aikaterna-cogs) (`v3`) | rss, timezone, seen | `fb5f7c3a` | `fb5f7c3a` | `fb5f7c3a` | | | `fb5f7c3a` | |
 | [Dav-Cogs](https://github.com/Dav-Git/Dav-Cogs) (`master`) | botstatus | `2ad84c8d` | `2ad84c8d` | `2ad84c8d` | | `049790c3` | `2ad84c8d` | `2ad84c8d` |
-| [Dronefly](https://github.com/dronefly-garden/dronefly) (`main`) | ebirdcog | `c40bda53` | `c40bda53` | | | | | |
+| [Dronefly](https://github.com/dronefly-garden/dronefly) (`main`) | ebirdcog | `c40bda53` | `ae1064ef` | | | | | |
 | [Flare-Cogs](https://github.com/flaree/Flare-Cogs) (`master`) | commandstats | `d51525d3` | `d51525d3` | `d51525d3` | | | `d51525d3` | `d51525d3` |
 | [Fox-V3](https://github.com/Bobloy/Fox-V3) (`master`) | fifo, firstmessage | `93165023` | `93165023` | `93165023` | | | `93165023` | `93165023` (not loaded) |
 | [JackCogs](https://github.com/Jackenmen/JackCogs) (`v3`) | rssnotifier | `61a5fff6` | `61a5fff6` | | | | `61a5fff6` | |
 | [Laggrons-Dumb-Cogs](https://github.com/laggron42/Laggrons-Dumb-Cogs) (`v3`) | say | `acdc1778` | `acdc1778` (not loaded) | `acdc1778` | | | `acdc1778` | |
 | [PCXCogs](https://github.com/PhasecoreX/PCXCogs) (`master`) | wikipedia, remindme | | `f0601ebf` | `f0601ebf` | | | | |
 | [Seina-cogs](https://github.com/japandotorg/Seina-Cogs) (`main`) | tags, roleutils | `75e15516` | `75e15516` | `75e15516` | `75e15516` | | `75e15516` | `75e15516` |
-| [Trusty-cogs](https://github.com/TrustyJAID/Trusty-cogs/) (`master`) | extendedmodlog, retrigger, serverstats, welcome, roletools, starboard, weather | `596f3c9c` | `596f3c9c` | `596f3c9c` | `596f3c9c` | | `596f3c9c` | `596f3c9c` (`retrigger` still `3fcb26a2`) |
+| [Trusty-cogs](https://github.com/TrustyJAID/Trusty-cogs/) (`master`) | extendedmodlog, retrigger, serverstats, welcome, roletools, starboard | `596f3c9c` | `596f3c9c` | `596f3c9c` | `596f3c9c` | | `596f3c9c` | `596f3c9c` (`retrigger` still `3fcb26a2`) |
 | [Toxic-Cogs](https://github.com/NeuroAssassin/Toxic-Cogs) (`master`) | editor, deleter | | | `6ad4ec4a` | `6ad4ec4a` | | | |
 | [x26-Cogs](https://github.com/Twentysix26/x26-Cogs) (`master`) | defender | | | | `aa6b8bb7` | | | |
 | [palmtree5-cogs](https://github.com/palmtree5/palmtree5-cogs) (`redv3-rewrites`) | lockdown | | | | `9830fc31` | | | |
@@ -427,8 +426,9 @@ Dronefly and SeedWasp have it installed through Downloader from the `Dronefly` r
 why it appears in the table at that repo's commit. **Dronefly's column is the reference**; the
 dev columns just show what was last updated there.
 
-The commits are current as of 2026-12-27, when all six instances were aligned to the repo heads
-(`[p]repo update` + `[p]cog update`; nothing is pinned, so any later update moves them again) -
+The commits are current as of 2026-12-29: the 2026-12-27 pass aligned all six instances to
+the repo heads (`[p]repo update` + `[p]cog update`; nothing is pinned, so any later update
+moves them again) -
 Dumbo and Polistes in a later pass that day, after their 0.7 restarts reported out-of-date
 cogs (their rows were on the 2026-11-03 records: Trusty-cogs `d4b5b231`, AAA3A-cogs `a7e2518e`,
 PCXCogs `abc3c496`). CuckooBee's `retrigger` is older still - the `Trusty-cogs-dpy2` record
@@ -437,4 +437,7 @@ On 2026-12-28 Dumbo and SeedWasp briefly moved `wikipedia` to a fork (`PCXCogs-s
 branch `dronefly/3.5`) after the cog broke on the Red fork (see
 `docs/third-party-cogs.md`); upstream fixed it the same day (`f0601eb`), so both
 instances are back on upstream PCXCogs at `f0601ebf` and the fork branch is deleted.
-The `vex-cogs` repo is configured on Dronefly and SeedWasp but owns no installed cog.
+On 2026-12-29 Dumbo and SeedWasp moved `AAA3A-cogs` to `fdd894de` and SeedWasp's
+`ebirdcog` to `ae1064ef` (Dronefly was left where it was); Dumbo's `weather` was
+uninstalled the same day, as it had been discontinued. The `vex-cogs` repo is configured
+on Dronefly and SeedWasp but owns no installed cog.

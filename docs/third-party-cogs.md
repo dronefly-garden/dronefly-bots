@@ -4,7 +4,9 @@ Status: **compatibility testing in place** (2026-12-25; auxiliary-bot pass 2026-
 retirement work still parked.
 This is a downstream consequence of running our own Red fork; it is not part of the
 current release. The fork-compatibility half is now automated and checklisted (see
-*Fork-compatibility risk*); the shedding itself has not started.
+*Fork-compatibility risk*); the shedding itself has not started. The parked
+`dronefly-monorepo/docs/inatcog-split.md` proposes folding `welcome` into our own
+membership/events cog rather than keeping it as a loose third-party dependency.
 
 ## Why
 
@@ -65,7 +67,7 @@ Anything that survives all five is a deliberate, documented exception.
 | cog | repo | what we use it for | tentative disposition |
 |---|---|---|---|
 | **tags** | Seina-cogs (docs say phen-cogs) | `,tags`; documented for participants as custom commands | **inline** - strongly attached. Long term: depend on TagScript alone and use it in our own commands (cleaner once we are on pure d.py/Bombus). Cover command chains in the same work; that also retires `retrigger` |
-| **welcome** | Trusty-cogs | `,help welcomeset`; arrival messages | **keep if it stays working** - mild attachment; first candidate to check against the fork. **Requires Guild Members** to load; see *Privileged-intent dependencies* below |
+| **welcome** | Trusty-cogs | `,help welcomeset`; arrival/departure messages | **fold into our membership/events cog** - the parked `dronefly-monorepo/docs/inatcog-split.md` puts member arrival/departure signaling in that cog alongside member management, instead of depending on a third-party cog that not every bot operator has and that strictly requires Guild Members. See *Privileged-intent dependencies* below |
 | rss | aikaterna-cogs | journal/project Atom feeds | **move to Dumbo** + sunset notice |
 | rssnotifier | JackCogs | ping a role when a feed updates | **move to Dumbo** + sunset notice (pairs with rss) |
 | modlog | core | - | already core; keep |
@@ -95,7 +97,7 @@ cogs may *require* intents, which is a reason to retire or inline them on the sh
 | cog | requirement | what it means for us |
 |---|---|---|
 | **retrigger** (Trusty-cogs `596f3c9c`, both bots) | **strict: `members` + `message_content`** | Its `info.json` marks both as `required_privileged_intents` ("restrict Triggers from acting on members with certain roles"; "scan messages with regex to perform the triggers"), and its `setup()` raises `CogLoadError` if either is absent. It cannot load on a bot without both privileged intents. Experimental `,tbird`; already slated to retire with the `tags` inlining. |
-| **welcome** (Trusty-cogs `596f3c9c`, both bots) | **strict: `members`** | `info.json` requires `members` to see new-member joins and `setup()` raises `CogLoadError` without it. Welcome/goodbye messages will not load on a no-Members-intent instance; decide whether to inline or retire it if that matters. |
+| **welcome** (Trusty-cogs `596f3c9c`, both bots) | **strict: `members`** | `info.json` requires `members` to see new-member joins and `setup()` raises `CogLoadError` without it. Welcome/goodbye messages will not load on a no-Members-intent instance. Do not keep it as a separate dependency: the parked `inatcog-split.md` folds member arrival/departure signaling into our membership/events cog, which already owns the Guild Members requirement and member-management policies. That keeps the signal our members see under our own member model and makes it available wherever that cog is installed rather than only where a third-party cog happens to be. |
 | extendedmodlog (Trusty-cogs `596f3c9c`, both bots) | optional: `members`, `message_content` | Metadata recommends both for member join/leave/role events and message-edit content. We use it for command logging (`on_command`); without Message Content, message-command content/logging can degrade. No load failure. Already slated to drop/replace with core modlog. |
 | embedutils (AAA3A-cogs `49a6021a` Dronefly / `fdd894de` SeedWasp) | optional: `message_content` | Only for copying/editing/downloading the content and embeds of an existing message. Our stored `embed list True` / `embed post True` usage of `bonapkey`/`mapkey` does not need that path. |
 | serverstats (Trusty-cogs `596f3c9c`, both bots) | optional: `members`, `presences` | `members` affects `whois` shared-guild/member details; `,botstats` counts `len(bot.users)`, so with Guild Members off its member total would be partial. `presences` only affects status/activity commands. We use `,botstats`; no load failure. |
@@ -108,12 +110,14 @@ No privileged-intent requirement is declared or observed for: `botstatus`, `comm
 guild member cache (IDs/mentions work; a partial cache limits name lookup if Guild Members
 is off), which is a Red-core lookup detail rather than a declared privileged requirement.
 
-**Implication:** if we ever run an instance without privileged intents, `retrigger` and
-`welcome` will fail to load as-is (and `serverstats`/`extendedmodlog`/`embedutils` degrade
-where their optional paths are used); retiring or inlining those cogs belongs to this
-shedding plan, not to an `inatcog` intent cleanup. Our own `inatcog` split is parked
-separately in `dronefly-monorepo/docs/inatcog-split.md` (base cog without privileged
-intents, membership/events cog, auto-responders cog).
+**Implication:** if we ever run an instance without privileged intents, `retrigger` will
+fail to load as-is (and `serverstats`/`extendedmodlog`/`embedutils` degrade where their
+optional paths are used); retiring or inlining those cogs belongs to this shedding plan,
+not to an `inatcog` intent cleanup. `welcome` is not a long-term third-party blocker: the
+parked `dronefly-monorepo/docs/inatcog-split.md` folds its member arrival/departure
+signaling into our own membership/events cog (base cog without privileged intents, that
+membership/events cog, auto-responders cog), so the signal stays under our member
+management policies instead of a loose dependency on a third-party cog.
 
 ## Forked cogs
 
@@ -306,7 +310,9 @@ it parked in `dronefly-monorepo/docs/backlog.md`.
 5. Only then start inlining (tags/TagScript last - it is the most valuable and the
    most entangled with the participant docs). Do `retrigger` in the same step: native
    TagScript support is where command chains (`[p]tbird` = `[p]t` + `[p]xcsp`) belong, so the
-   two cogs can go together.
+   two cogs can go together. `welcome` retires by folding member arrival/departure
+   signaling into our membership/events cog when the parked `inatcog-split.md` is picked
+   up.
 
 ## Guardrail
 

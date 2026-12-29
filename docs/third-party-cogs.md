@@ -80,8 +80,9 @@ Anything that survives all five is a deliberate, documented exception.
 | timezone | aikaterna-cogs | `,time me` / `,time compare` | **move to Dumbo** or inline if used on Dronefly servers |
 
 Every other cog on Dronefly is core Red and out of scope for this plan. The
-*installed* repo list is wider than this (AAA3A, Seina, vex, ...): configured
-repos are not evidence of use, so prune repos that own no loaded cog.
+*installed* repo list is wider than this (AAA3A, Seina, ...): configured repos are not
+evidence of use, so prune repos that own no loaded cog. `vex-cogs`, which owned no
+installed cog, was pruned from Dronefly and SeedWasp on 2026-12-29.
 
 ## Forked cogs
 

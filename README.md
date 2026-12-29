@@ -176,7 +176,8 @@ development instances run from a console.
 - **welcome** repo: Trusty-cogs https://github.com/TrustyJAID/Trusty-cogs/
     - see `,help welcomeset` for help setting up
 
-Also configured but owning no installed cog: the `vex-cogs` repo.
+The `vex-cogs` repo, which was configured but owned no installed cog, was removed from
+Dronefly and SeedWasp on 2026-12-29.
 
 ### SeedWasp
 
@@ -439,5 +440,5 @@ branch `dronefly/3.5`) after the cog broke on the Red fork (see
 instances are back on upstream PCXCogs at `f0601ebf` and the fork branch is deleted.
 On 2026-12-29 Dumbo and SeedWasp moved `AAA3A-cogs` to `fdd894de` and SeedWasp's
 `ebirdcog` to `ae1064ef` (Dronefly was left where it was); Dumbo's `weather` was
-uninstalled the same day, as it had been discontinued. The `vex-cogs` repo is configured
-on Dronefly and SeedWasp but owns no installed cog.
+uninstalled the same day, as it had been discontinued. The `vex-cogs` repo, which owned no
+installed cog, was removed from Dronefly and SeedWasp on 2026-12-29.

@@ -131,6 +131,13 @@ command = "discord: delete another persisted menu message in Discord, wait a mom
 expect = "The row for the deleted message is gone via `on_raw_message_delete` and no Traceback appears."
 
 [[section.step]]
+id = "persistence.cleanup-bulk-delete"
+optional = true
+title = "Bulk-deleting menu messages clears their session rows"
+command = "discord: post two persisted menus (e.g. `a.taxon birds` twice), note their keys, bulk-delete/purge both messages in Discord, wait a moment, then query their keys with sqlite3"
+expect = "Both rows for the purged messages are gone via `on_raw_bulk_message_delete`; other menu session rows remain, and no Traceback appears."
+
+[[section.step]]
 id = "persistence.scope"
 title = "Owner-only paginated menus are not persisted"
 command = "discord: a.taxon list birds   and/or   a.obs search birds   then   shell: sqlite3 -readonly ~/.local/share/Red-DiscordBot/data/Apis/cogs/INatCog/workspace.db \"select count(*) from menu_sessions;\""

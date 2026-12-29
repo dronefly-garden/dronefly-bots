@@ -52,10 +52,10 @@ For each loaded third-party cog:
    broke on the fork, and that none of 1-4 can replace. A forked cog is a repo we then
    own: pin it by commit, record the upstream issue/PR if one exists, keep the patch as
    small as `Red-DiscordBot/DRONEFLY-PATCHES.md` keeps ours (rebase, do not merge; drop it
-   when upstream fixes it), and give it a row in *Forked cogs* below. `wikipedia` is the
-   first one (2026-12-28, see below); `fifo` used to be one (our Red 3.5 PR branch of
-   Fox-V3) until upstream merged the PR in 2023, which is the outcome to aim for - send
-   the fix upstream.
+   when upstream fixes it), and give it a row in *Forked cogs* below. There is no forked
+   cog today: `wikipedia` was one briefly on 2026-12-28 (upstream fixed it the same day,
+   see below), and `fifo` used to be one (our Red 3.5 PR branch of Fox-V3) until upstream
+   merged the PR in 2023, which is the outcome to aim for - send the fix upstream.
 
 Anything that survives all five is a deliberate, documented exception.
 
@@ -84,23 +84,19 @@ repos are not evidence of use, so prune repos that own no loaded cog.
 
 ## Forked cogs
 
-| cog | upstream | fork branch | patch | upstream status |
-|---|---|---|---|---|
-| `wikipedia` (Dumbo, SeedWasp) | [PhasecoreX/PCXCogs](https://github.com/PhasecoreX/PCXCogs) | [synrg/PCXCogs `dronefly/3.5`](https://github.com/synrg/PCXCogs/tree/dronefly/3.5) | User-Agent must include a contact URL for Wikimedia; see the fork's `DRONEFLY-PATCHES.md` | not sent as a PR; report in PhasecoreX's support channel |
+None today. `wikipedia` was forked briefly on 2026-12-28 (in `synrg/PCXCogs`, branch
+`dronefly/3.5`) and dropped the same day when upstream fixed it:
 
 `wikipedia` broke on the Red fork without any change to the cog: aiohttp 3.14.5 sets
 ALPN `http/1.1` in its default SSL context, and Wikimedia's CDN then blocks the cog's
 `Red-DiscordBot/<version>` User-Agent (no contact information, against the Wikimedia
 User-Agent policy) with an HTML 403 robot-policy page. The cog calls `res.json()` on it
-and raises `ContentTypeError`. The patch adds the project URL to the User-Agent. The
-breakage is being reported in PhasecoreX's support channel rather than sent as a PR,
-since a compliant User-Agent has to carry the operator's contact information. Dumbo
-and SeedWasp run the same interpreter and venv, so both are affected; install
-`wikipedia` from the fork's `dronefly/3.5` branch until the fix is upstream. `remindme`
-needs no patch and stays on upstream PCXCogs. Downloader refuses to install a cog name
-from a second repo while it is installed from the first (`name_already_used`), so
-uninstall `wikipedia` from upstream PCXCogs before installing it from the fork, or move
-both cogs to the fork and drop the upstream repo.
+and raises `ContentTypeError`. The fork's patch added a contact URL to the User-Agent,
+and the breakage was reported in PhasecoreX's support channel; upstream released its
+own fix as `f0601eb` ("[Wikipedia] Prepare for redbot 3.6", version 3.1.2, with the
+cog repo URL in the User-Agent), so Dumbo and SeedWasp uninstalled the fork version and
+went back to upstream PCXCogs. The `dronefly/3.5` branch was deleted; `synrg/PCXCogs`
+now only mirrors upstream.
 
 ## ebird retirement instance
 

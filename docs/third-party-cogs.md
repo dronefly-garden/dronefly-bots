@@ -248,8 +248,11 @@ extra cogs use were run against the fork (`ed393aea`, Python 3.11.15, aiohttp 3.
 
 Not a cog failure: `,cmd` (commandstats, at the same commit on Dronefly and Dumbo) raised
 `discord.errors.Forbidden: 403 Forbidden (error code: 50013): Missing Permissions` on
-Dumbo when sending the menu embed (2026-12-29 04:43:51) - Dumbo lacked the channel
-permissions in the Dronefly-server channel it was tried in.
+Dumbo when sending the menu embed (2026-12-29 04:43:51). The Dronefly server revokes the
+usual send/embed permissions from `@everyone` and grants them through the admin-assigned
+`Member` role (the same setup as the iNaturalist server); every bot had the role except
+Dumbo, which was missing it. The role was added to Dumbo on 2026-12-29 and the other bots
+were checked; `,cmd` works once a bot holds `Member`.
 
 Still not covered: the manual `cogs.toml` walk (a command per cog, listeners/loops over a
 restart and a soak day) has not been run on Dumbo or Polistes; best-effort scope leaves

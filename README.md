@@ -179,6 +179,12 @@ development instances run from a console.
 The `vex-cogs` repo, which was configured but owned no installed cog, was removed from
 Dronefly and SeedWasp on 2026-12-29.
 
+**Privileged-intent dependencies of these cogs** are recorded in
+[docs/third-party-cogs.md](docs/third-party-cogs.md): `retrigger` requires Guild Members +
+Message Content and `welcome` requires Guild Members to load; `extendedmodlog`,
+`embedutils` and `serverstats` use them optionally. `inatcog`'s own intents remain optional
+(see its notices and `checklists/intents.toml`).
+
 ### SeedWasp
 
 - **Operator:** `@SyntheticBee` on Discord (GitHub: @synrg)

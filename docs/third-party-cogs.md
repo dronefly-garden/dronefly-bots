@@ -65,24 +65,53 @@ Anything that survives all five is a deliberate, documented exception.
 | cog | repo | what we use it for | tentative disposition |
 |---|---|---|---|
 | **tags** | Seina-cogs (docs say phen-cogs) | `,tags`; documented for participants as custom commands | **inline** - strongly attached. Long term: depend on TagScript alone and use it in our own commands (cleaner once we are on pure d.py/Bombus). Cover command chains in the same work; that also retires `retrigger` |
-| **welcome** | Trusty-cogs | `,help welcomeset`; arrival messages | **keep if it stays working** - mild attachment; first candidate to check against the fork |
+| **welcome** | Trusty-cogs | `,help welcomeset`; arrival messages | **keep if it stays working** - mild attachment; first candidate to check against the fork. **Requires Guild Members** to load; see *Privileged-intent dependencies* below |
 | rss | aikaterna-cogs | journal/project Atom feeds | **move to Dumbo** + sunset notice |
 | rssnotifier | JackCogs | ping a role when a feed updates | **move to Dumbo** + sunset notice (pairs with rss) |
 | modlog | core | - | already core; keep |
-| extendedmodlog | Trusty-cogs | shunt command logging to a mods-only channel | **drop or replace with core modlog** - we barely watch it |
+| extendedmodlog | Trusty-cogs | shunt command logging to a mods-only channel | **drop or replace with core modlog** - we barely watch it. Optional Members/Message Content; see below |
 | botstatus | Dav-Cogs | `,botstatus playing online ...` | **inline** - our own status handling |
 | commandstats | Flare-Cogs | `,cmd` usage counts (owner only) | **inline** - collect our own command stats; see the `dronefly-monorepo/docs/backlog.md` entry on a stats module of our own |
-| serverstats | Trusty-cogs | counts message/reaction events (our menu actions are no longer reactions) | **inline** - same stats story as commandstats |
+| serverstats | Trusty-cogs | counts message/reaction events (our menu actions are no longer reactions) | **inline** - same stats story as commandstats. Optional Members/Presences; see below |
 | say | Laggrons-Dumb-Cogs | `,say #chan text`; installed from the `v3` branch | **inline or move to Dumbo** - trivial to own |
 | fifo | Fox-V3 | scheduled `,ebird hybrids` runs per channel/location; installed from upstream `master` (our Red 3.5 PR was merged in 2023) | **sunset with ebirdcog** - see *ebird retirement instance* below |
-| retrigger | Trusty-cogs | experimental `,tbird` = `,t` + `,xcsp` | **inline with tags** - it is auxiliary to `tags`: `,tbird` is a command chain (`t` then `xcsp` on the same taxon query). Native TagScript support in Dronefly (the `tags` inlining) can handle command chains too, retiring both cogs at once (noted 2026-12-27) |
-| embedutils | AAA3A-cogs (docs say phen-cogs) | stored global embeds for `bonapkey`, `mapkey`: `embed list True` / `embed post True <name>` in the installed cog | **inline or drop** - we generate embeds already; fix the docs' syntax either way |
+| retrigger | Trusty-cogs | experimental `,tbird` = `,t` + `,xcsp` | **inline with tags** - it is auxiliary to `tags`: `,tbird` is a command chain (`t` then `xcsp` on the same taxon query). Native TagScript support in Dronefly (the `tags` inlining) can handle command chains too, retiring both cogs at once (noted 2026-12-27). **Requires Guild Members + Message Content** to load; see below |
+| embedutils | AAA3A-cogs (docs say phen-cogs) | stored global embeds for `bonapkey`, `mapkey`: `embed list True` / `embed post True <name>` in the installed cog | **inline or drop** - we generate embeds already; fix the docs' syntax either way. Optional Message Content for copying/editing messages; see below |
 | timezone | aikaterna-cogs | `,time me` / `,time compare` | **move to Dumbo** or inline if used on Dronefly servers |
 
 Every other cog on Dronefly is core Red and out of scope for this plan. The
 *installed* repo list is wider than this (AAA3A, Seina, ...): configured repos are not
 evidence of use, so prune repos that own no loaded cog. `vex-cogs`, which owned no
 installed cog, was pruned from Dronefly and SeedWasp on 2026-12-29.
+
+## Privileged-intent dependencies of the loaded cogs (reviewed 2026-12-29)
+
+Walked the installed `info.json` metadata and `setup()` checks for every cog loaded on
+Dronefly and SeedWasp (the `Loaded packages` lines in their latest logs include
+`retrigger` and `welcome` on both, so both instances currently have the intents those
+cogs require). This is separate from `inatcog`'s optional-intent contract: third-party
+cogs may *require* intents, which is a reason to retire or inline them on the shed path.
+
+| cog | requirement | what it means for us |
+|---|---|---|
+| **retrigger** (Trusty-cogs `596f3c9c`, both bots) | **strict: `members` + `message_content`** | Its `info.json` marks both as `required_privileged_intents` ("restrict Triggers from acting on members with certain roles"; "scan messages with regex to perform the triggers"), and its `setup()` raises `CogLoadError` if either is absent. It cannot load on a bot without both privileged intents. Experimental `,tbird`; already slated to retire with the `tags` inlining. |
+| **welcome** (Trusty-cogs `596f3c9c`, both bots) | **strict: `members`** | `info.json` requires `members` to see new-member joins and `setup()` raises `CogLoadError` without it. Welcome/goodbye messages will not load on a no-Members-intent instance; decide whether to inline or retire it if that matters. |
+| extendedmodlog (Trusty-cogs `596f3c9c`, both bots) | optional: `members`, `message_content` | Metadata recommends both for member join/leave/role events and message-edit content. We use it for command logging (`on_command`); without Message Content, message-command content/logging can degrade. No load failure. Already slated to drop/replace with core modlog. |
+| embedutils (AAA3A-cogs `49a6021a` Dronefly / `fdd894de` SeedWasp) | optional: `message_content` | Only for copying/editing/downloading the content and embeds of an existing message. Our stored `embed list True` / `embed post True` usage of `bonapkey`/`mapkey` does not need that path. |
+| serverstats (Trusty-cogs `596f3c9c`, both bots) | optional: `members`, `presences` | `members` affects `whois` shared-guild/member details; `,botstats` counts `len(bot.users)`, so with Guild Members off its member total would be partial. `presences` only affects status/activity commands. We use `,botstats`; no load failure. |
+| inatcog (our cog, loaded from the checkout) | optional: `message_content` (autoobs/dot_taxon), `members` (membership lists/status) | The intended optional-feature contract: settings still save, the feature does not run, and the missing-intent notice is shown. `on_raw_message_delete` is menu-session cleanup under the non-privileged `guild_messages` intent and needs neither. |
+
+No privileged-intent requirement is declared or observed for: `botstatus`, `commandstats`,
+`ebirdcog`, `fifo`, `rss`, `rssnotifier`, `tags`, `timezone`, `wikipedia` (SeedWasp only),
+`say` (installed but not loaded on either), or the core Red cogs `downloader`, `cleanup`,
+`modlog` and `permissions`. Core `permissions` still resolves member names through the
+guild member cache (IDs/mentions work; a partial cache limits name lookup if Guild Members
+is off), which is a Red-core lookup detail rather than a declared privileged requirement.
+
+**Implication:** if we ever run an instance without privileged intents, `retrigger` and
+`welcome` will fail to load as-is (and `serverstats`/`extendedmodlog`/`embedutils` degrade
+where their optional paths are used); retiring or inlining those cogs belongs to this
+shedding plan, not to an `inatcog` intent cleanup.
 
 ## Forked cogs
 

@@ -127,6 +127,13 @@ instead, which is handy for pasting into a tracker.
    stays manual in `intents.toml` is gateway behaviour (message text never
    arriving, a partial member cache) and the `,mydata 3rdparty` rendering -
    none of which can be faked in-process.
+7. **Live gateway harness.** A separate bot-token driver bot that types prefix commands
+   in a test guild, reads the target bot's replies and components via the gateway, and
+   restarts the console instances - the layer above this list, for the seams lowering
+   cannot reach (`smoke.toml`, absent-intent silence, command-driven `config-layer.toml`
+   steps, menu posting and restart persistence). It replaces checklist steps rather than
+   moving logic into the suites; not for component clicks (covered in-process) and not
+   user-account automation. Parked plan: `../docs/live-harness.md`.
 
 ## Writing a new checklist
 

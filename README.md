@@ -54,6 +54,9 @@ Results are written to `reports/<name>-<UTC>.md` (gitignored; pass `--report` to
 keep one). See [checklists/README.md](checklists/README.md) for the ground rules
 and the "automate this next" backlog.
 
+[docs/live-harness.md](docs/live-harness.md) is the parked plan for a bot-token driver
+harness over the live gateway steps the checklists cannot lower into the suites.
+
 ## Hosting
 
 Two hosts, and only one of them runs bots:

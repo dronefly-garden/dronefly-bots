@@ -338,8 +338,10 @@ existing WireGuard is a NetworkManager connection (`bg-debian`, 10.253.0.51/32, 
 the ops one. The Bell FTH hub (with its ONT) and `hope` are on a separate, older UPS with no
 monitoring, unlike `bgpc`'s NUT-monitored one (`team-operations.md` §7 covers replacing it).
 
-A parked plan for shared team maintenance - a dedicated WireGuard overlay with `bgpc` as the
-hub (a UDP forward on the Bell FTH hub), one account and workspace per bot, production in
-Docker on `bgpc`, and per-person team accounts holding the standby's verbs - is
-[`team-operations.md`](team-operations.md) (recorded 2026-12-30; nothing implemented yet).
-Read it before changing any of the above.
+A parked plan for shared team maintenance - a dedicated WireGuard overlay, one account and
+workspace per bot, production in Docker on `bgpc`, and per-person team accounts holding the
+standby's verbs - is [`team-operations.md`](team-operations.md) (recorded 2026-12-30; nothing
+implemented yet). **Decided 2026-12-30:** the overlay's hub is the standby, not `bgpc` (the
+Bell Giga Hub forwards to one host only; `atutuwej` listens on UDP 51820 and `bgpc` dials
+out) - [`standby-overlay.md`](standby-overlay.md). Read both before changing any of the
+above.

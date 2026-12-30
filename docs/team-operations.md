@@ -249,17 +249,25 @@ Until this is decided, **Dronefly and SeedWasp are not split**: phase 2 does Dum
 first. Option 3 is the only one that keeps per-bot workspaces *and* the shared quota with no new
 dependency; option 4 is the cheapest if splitting the two main bots is not worth it yet.
 
-### 2. The ops overlay: a WireGuard subnet with `bgpc` as hub
+### 2. The ops overlay: a WireGuard subnet with the standby as hub (revised 2026-12-30)
 
 A new, self-contained overlay, `dronefly0` on every host, **`10.254.0.0/24`** - deliberately not
 the `10.253.0.0/24` + `192.168.100.0/24` that `bg-debian` routes. The Azure link keeps its own
 peers and DNS, and nothing about the ops overlay is reachable from it. `hope` is not a peer: it
 was only the operator's personal SSH jump (finding 4).
 
+**Revised 2026-12-30: the hub is the standby, not `bgpc`.** The Bell Giga Hub forwards a port
+to one host only (not per source IP), and the operator does not want a host firewall on `bgpc`
+to gate what a forward would expose. `atutuwej` is already public, key-only SSH with
+`fail2ban`, so the listening end is `atutuwej` (UDP 51820) and `bgpc` dials out with
+`PersistentKeepalive` - no Bell forward, no inbound on `bgpc`. The table below is the current
+shape; configs and firewall posture are in [`standby-overlay.md`](standby-overlay.md). The hub
+being at the standby's site also answers finding 9's Halifax concern.
+
 | address | node | notes |
 |---|---|---|
-| 10.254.0.11 | `bgpc` | **hub**; a second NetworkManager connection named `dronefly0` (like `bg-debian`; leave that one alone); UDP 51820 forwarded to 192.168.2.15 by the **Bell-supplied FTH hub**; `net.ipv4.ip_forward=1`; no NAT |
-| 10.254.0.12 | `atutuwej` | standby; `wg-quick@dronefly0` |
+| 10.254.0.11 | `bgpc` | spoke (revised 2026-12-30); a second NetworkManager connection named `dronefly0` (like `bg-debian`; leave that one alone) dialling `209.42.25.123:51820` with `PersistentKeepalive = 25`; no inbound port, no FTH forward |
+| 10.254.0.12 | `atutuwej` | **hub** (revised 2026-12-30); `wg-quick@dronefly0`, UDP 51820 on the public IP; `net.ipv4.ip_forward=1` when team peers are added |
 | 10.254.0.13 | standby in BC (if the BC offer is taken) | same role as `atutuwej`; its ingress is the BC hub's forwarding rule, or see finding 9 |
 | 10.254.0.20-29 | operator devices | one per device |
 | 10.254.0.30-59 | team members | one block per person (`/32` peers recorded in the hub config on `bgpc`; the roster and public keys live with the operator, not in this repo) |
@@ -272,12 +280,12 @@ Rules the configuration must keep:
 - **`PersistentKeepalive = 25`** on the spokes behind NAT (team devices; `atutuwej` is public
   but it costs nothing to set there too), so the hub can reach them through their NAT.
 - **Per-device keys**; private keys are generated on the device and never leave it; the hub config
-  on `bgpc` is the single access list (removing a peer cuts that device off everywhere).
+  on `atutuwej` is the single access list (removing a peer cuts that device off everywhere).
 - **No traffic filtering in WireGuard** - it is an L3 pipe. Each host still controls who may log
   in (below); there is no relay host to administer.
-- **The hub's site is the primary's site.** A hub on `bgpc` goes down with the primary in a
-  Halifax outage (finding 9): the failover path to a standby with no other ingress must not
-  depend on it. A neutral hub (the Azure VM) is the alternative if that matters.
+- **The hub's site is the standby's site (revised 2026-12-30).** With the hub on `atutuwej`,
+  a Halifax outage does not take the overlay down with the primary - finding 9's concern is
+  answered for this shape. If the standby later moves to the BC offer, the hub moves with it.
 - With the overlay up, `bgpc`'s `sshd` (currently 0.0.0.0:22, no firewall) becomes reachable from
   the overlay. `sshd` must therefore learn who may come from `10.254.0.0/24`; a
   `Match Address 10.254.0.0/24` block plus `AllowGroups dronefly-ops` is the smallest change, and
@@ -504,13 +512,14 @@ The two iNaturalist Discord team members already have SSH access and a sudoers r
   cannot read `core/settings.json` or `workspace.db`, and that Red keeps writing). Tighten
   `red.env` to `root:root 0600` when `redbot` stops being needed. Record: the token, not only the
   process list, was the exposure.
-- **Phase 1 - overlay.** On `bgpc`: a `dronefly0` NetworkManager connection as the hub (listen
-  port 51820, `net.ipv4.ip_forward=1`) and a UDP 51820 forward to 192.168.2.15 on the
-  Bell-supplied FTH hub; install `wireguard-tools` and `wg-quick@dronefly0` on `atutuwej` and add
-  it as a peer; one operator device peer; no `hope` involvement. Check: handshakes, the
+- **Phase 1 - overlay (revised 2026-12-30: the hub is `atutuwej`).** Install `wireguard-tools`
+  and `wg-quick@dronefly0` on `atutuwej` as the hub (UDP 51820 on the public IP); a `dronefly0`
+  connection on `bgpc` as the speaking spoke (`endpoint 209.42.25.123:51820`,
+  `PersistentKeepalive = 25`); no Bell FTH forward, no `hope`. Configs and the firewall
+  posture: [`standby-overlay.md`](standby-overlay.md). Check: handshakes, the
   `ping 192.168.2.1` failure, `ssh redbot@10.254.0.11` from the standby, and
-  `./setup.sh sync ... --dry-run`. If the standby moves to the BC offer, add its peer there and
-  settle its ingress against finding 9.
+  `./setup.sh sync ... --dry-run`. Then one operator device peer; if the standby moves to the
+  BC offer, re-home the hub there.
 - **Phase 2 - per-bot accounts and workspaces on the primary.** Split **Dumbo and Polistes**
   first: create their accounts/homes and move (or re-init, then restore) each bot's workspace +
   instance data; run each under the existing native unit (`--monorepo`), verify data and

@@ -98,6 +98,14 @@ printed to the console only and never reaches those files.
 `docs/hosts.md` records the verified state of both hosts,
 the gaps a failover has to close, and how to keep the standby current.
 
+## Project GitHub webhooks
+
+Every Dronefly repository - plus the `Red-DiscordBot` fork - reports pushes, issues, pull
+requests and workflow results to `#github-updates` in the support server through one
+GitHub webhook, and `dronefly` and `dronefly-doc` also carry Read the Docs' trigger
+webhook. [docs/github-webhooks.md](docs/github-webhooks.md) records the canonical event
+set, the per-repository hooks and how to change them.
+
 ## Bot configurations
 
 The cog lists below were checked against each instance's own `core/settings.json` (what it

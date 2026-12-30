@@ -477,9 +477,9 @@ The two iNaturalist Discord team members already have SSH access and a sudoers r
   auto-failover plan therefore consumes only the primary's events (finding 10).
 - **Why it matters:** the ONT + hub + `hope` are the primary's internet path, and with the
   overlay hub on `atutuwej` (revised 2026-12-30) the overlay itself survives a Halifax
-  outage, but `bgpc` vanishes from it when its edge drops. When that UPS drops, the bots lose Discord
-  and iNat while `bgpc` still has power, and nothing can report it; the "primary up, no network"
-  case is invisible to the prep today.
+  outage, but `bgpc` vanishes from it when its edge drops. When that UPS drops, the bots
+  lose Discord and iNat while `bgpc` still has power, and nothing can report it; the
+  "primary up, no network" case is invisible to the prep today.
 - **Target:** an **intelligent, NUT-compatible UPS for the FTH/edge system** (`hope` + ONT +
   hub), sized for those loads, replacing the dumb APC when funds allow. Its `ONBATT`/`LOWBATT`/
   `ONLINE` can then feed alerts and the auto-failover prep, and its runtime becomes a known

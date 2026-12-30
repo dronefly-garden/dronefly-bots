@@ -1,7 +1,7 @@
 # dronefly-bots
 Part of the Dronefly Project, developed and maintained by the Dronefly Project team.
 
-Red DiscordBot configurations for Dronefly and associated bots
+Operations for the Dronefly bots: Red configurations, release checklists, backups, and host runbooks.
 
 **Status: the code is pre-production; the bots are not.** The Dronefly repos have no
 feature-complete release yet and no users beyond the project maintainers (no support

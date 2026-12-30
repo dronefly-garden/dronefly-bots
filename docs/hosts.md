@@ -258,8 +258,11 @@ to the primary exists, or is needed:
   origin/branch/HEAD with the manifest, not a live read of the primary.
 
 Install (once, as the operator; the units live in `dronefly-bots/systemd/` and are
-symlinked into redbot's user unit directory, as the scripts are into `~/bin`). The
-standby had no user manager for `redbot` before this, hence the linger:
+symlinked into redbot's user unit directory, as the scripts are into `~/bin`). Note
+`redbot` is uid 1002 on `bgpc` but **uid 1000 on `atutuwej`**, and the user manager
+starts with a login session - `loginctl enable-linger` alone does not start it (the
+standby had no manager before this, and a `sudo -u redbot` shell under `synrg` does
+not open a session either):
 
     # on bgpc (redbot lingers already; /run/user/1002 is its runtime dir)
     sudo -u redbot ln -sfn /home/redbot/dronefly-bots/bin/publish_standby /home/redbot/bin/publish_standby
@@ -273,8 +276,14 @@ standby had no user manager for `redbot` before this, hence the linger:
     sudo -u redbot ln -sfn /home/redbot/dronefly-bots/bin/apply_standby /home/redbot/bin/apply_standby
     sudo -u redbot ln -sfn /home/redbot/dronefly-bots/systemd/standby-apply.service /home/redbot/.config/systemd/user/
     sudo -u redbot ln -sfn /home/redbot/dronefly-bots/systemd/standby-apply.timer /home/redbot/.config/systemd/user/
-    sudo -u redbot XDG_RUNTIME_DIR=/run/user/1002 systemctl --user daemon-reload
-    sudo -u redbot XDG_RUNTIME_DIR=/run/user/1002 systemctl --user enable --now standby-apply.timer
+
+Then, on the standby, put the units in place from a **login session** as redbot (on
+bgpc: `sudo -u redbot -i`, then `ssh redbot@atutuwej.wrweo.ca`) - the login starts the
+user manager and sets `XDG_RUNTIME_DIR` for you, so no `--user` env is needed:
+
+    systemctl --user daemon-reload
+    systemctl --user enable --now standby-apply.timer
+    systemctl --user list-timers --all | grep -E 'standby|NEXT'
 
 (`mkdir -p /home/redbot/.config/systemd/user` on each host first if it does not exist;
 the standby had none.) Then prove it by hand: `sudo -u redbot /home/redbot/bin/publish_standby`

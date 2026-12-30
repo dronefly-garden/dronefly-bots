@@ -107,11 +107,10 @@ apache's 80/443 (wrweo.ca, blufftrail.ca) and the WRWEO DNS on UDP/TCP 53 on
   packets - no handshake, no error, no reply - so an open UDP 51820 is not a scan or
   spoofing target; the cryptographic handshake is the access control. Opening it alone
   is a small step.
-- **A source-IP allowlist is optional and brittle.** If wanted (home WAN, operator phone
-  hotspot, maybe `hope`), restrict UDP 51820 to those sources in `nftables` (a named
-  set you edit when the Bell address moves) - but the household IP is dynamic, and a
-  stale rule fails the tunnel in a way that looks exactly like an outage. Leaving 51820
-  open is defensible; the keys are the lock.
+- **No source-IP allowlist (decided 2026-12-30).** The operator's devices roam - a
+  phone goes onto cell networks, a laptop onto public hotspots - and the household WAN
+  address moves too, so an allowlist would lock us out more often than it would help.
+  The keys are the access control; do not add a source allowlist for UDP 51820.
 - **Do not switch on a default-deny host firewall on `atutuwej` casually**: it is the
   shared WRWEO VM (apache, DNS on 53, whatever else the trail group runs there). If one
   is wanted, add explicit rules first, read `nft list ruleset` before and after, and

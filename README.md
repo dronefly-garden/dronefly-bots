@@ -97,6 +97,10 @@ Restarting production is quick enough to do unannounced: `systemctl restart red@
 on the primary, or the bot's own `,restart` (exit 26, straight back, so it picks up new
 code). The blip is seconds.
 
+What the operator *does* announce is the other kind: operations known for certain to
+take the bots offline for longer - those get a notice first, because the check below
+cannot cover a gap people saw coming.
+
 It is still the one moment a bot can fail to answer someone, so the habit is to check
 for just that, on the iNaturalist Discord server where the bots are most used:
 

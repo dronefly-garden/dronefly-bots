@@ -227,7 +227,9 @@ miner database, so steps 3-6 stay manual.
   production is redeployed.
 - **The failover runbook** is `dronefly-bots/checklists/failover.toml`, walked with
   `bin/run_checklist`. Its pre-flight runs `check_standby`, so the runbook starts by
-  proving the target is worth failing over to.
+  proving the target is worth failing over to. The scenario matrix for run-throughs and
+  team training - every failover case, how to stage it, what the automation must do in
+  it - is `docs/failover-drills.md`.
 
 ## The standby sync bundle: publish on the primary, apply on the standby (2026-12-30)
 

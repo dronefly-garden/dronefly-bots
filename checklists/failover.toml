@@ -21,8 +21,8 @@ server address it with a mention instead: `@CuckooBee ping`).
 
 [[preflight]]
 title = "Confirm the primary is really gone"
-command = "shell: ssh -o ConnectTimeout=5 redbot@bgpc true"
-expect = "Fails. A transient network blip is not a failover: two live copies of the same bot token fight over the gateway session and both look broken. If the primary answers, stop here."
+command = "shell: date -u; grep -o '\"published_at\": \"[^\"]*\"' ~/standby-sync/deployed.json"
+expect = "published_at should be 30+ minutes old: the primary publishes every 10 minutes (`bin/publish_standby`, `standby-publish.timer`), and the standby has no route to bgpc (LAN-only), so `ssh redbot@bgpc` from here fails whether the primary is up or down - the bundle's age is the signal this host has. Confirm from a session that does reach bgpc (the LAN, a hotspot, hope) that the primary is not answering and its bots are quiet on Discord, too. A transient network blip is not a failover: two live copies of the same bot token fight over the gateway session and both look broken. If the primary answers, stop here."
 
 [[preflight]]
 title = "The standby passes its audit"
@@ -46,7 +46,7 @@ write its own Red Config/DB state over the gap and make the next restore harder.
 id = "restore.data"
 title = "Every instance is restored from its newest tarball"
 command = "shell: ~/bin/restore_redbot"
-expect = "One 'Restoring <bot>: <tarball>' line per bot, and the start commands printed at the end. Note which tarball each bot used - it is the data you will have to reapply later if it is old. This restores data only; the cog code is not in the tarball (next step)."
+expect = "One 'Restoring <bot>: <tarball>' line per bot, and the start commands printed at the end. Note which tarball each bot used - it is the data you will have to reapply later if it is old. This restores data only; the cog code is not in the tarball (next step). Its own `workspace.db` is up to 24h old: run `~/bin/apply_standby` right after this step - it puts the minutes-old bundle snapshot in place (replacing the DB whose sha256 differs from the manifest), so the bot opens the bundle's data, not the 04:00 tarball's."
 why_manual = "Untarring over live instance dirs is not something automation should decide; and the tarball choice is a judgement call when one is corrupt."
 cleanup = "Nothing to undo; re-running re-extracts the same tarballs."
 
@@ -62,7 +62,7 @@ cleanup = "None; reinstalling is idempotent per repo."
 id = "restore.newest"
 title = "The restored data is the data you meant"
 command = "shell: ls -lt ~/.local/share/Dronefly/cogs/INatCog/ ~/.local/share/Dronefly/instance.json"
-expect = "settings.json (or, on 0.7+, workspace.db) has today's tarball date, and instance.json is present. An empty cogs/INatCog directory means the tarball was for another instance - stop and re-check."
+expect = "settings.json has today's tarball date and instance.json is present. An empty cogs/INatCog directory means the tarball was for another instance - stop and re-check. After the `apply_standby` above, workspace.db is the bundle's snapshot: its sha256 equals the manifest's for that bot (`~/standby-sync/deployed.json`), not the tarball's date."
 
 [[section]]
 id = "env"
@@ -71,13 +71,17 @@ why = """
 The restored data belongs to a *release*, not to whatever code the standby happens to
 have. From 0.7 the tarballs carry a schema-versioned SQLite workspace, and older code
 refuses it outright (`SchemaVersionError`), so this section is not optional housekeeping.
+
+`standby-apply.timer` normally keeps the checkouts, venv and workspace DBs on the bundle
+already (`bin/apply_standby`, every 10 minutes); these steps are the checks that it did.
+If it has not (the timer was off, or apply refused), run `~/bin/apply_standby` by hand first.
 """
 
 [[section.step]]
 id = "env.refs"
 title = "Every checkout is on the refs production was running"
-command = "shell: for d in dronefly-monorepo dronefly dronefly-core dronefly-discord dronefly-cli dronefly-miner Red-DiscordBot; do printf '%-18s %s\\n' $d \"$(git -C ~/$d log -1 --format='%h %s')\"; done"
-expect = "Matches the release being failed over to (the release notes or the last `check_standby` output record the exact commits). A repo left on an older branch is how a failover silently runs last month's cog."
+command = "shell: for d in dronefly-monorepo dronefly dronefly-core dronefly-discord dronefly-cli dronefly-miner dronefly-doc Red-DiscordBot dronefly-bots; do printf '%-18s %s\\n' $d \"$(git -C ~/$d log -1 --format='%h %s')\"; done"
+expect = "Matches the bundle manifest (`~/standby-sync/deployed.json`; `~/bin/apply_standby` checks the checkouts against its commits, and refuses on a dirty checkout or an unpushed commit). A repo left on an older branch is how a failover silently runs last month's cog. A repo left on an older branch is how a failover silently runs last month's cog."
 why_manual = "Judging whether a checkout matches the release needs the release, not a script."
 
 [[section.step]]
@@ -134,7 +138,7 @@ id = "start.migration"
 optional = true
 title = "A pre-0.7 tarball imports once (0.7+ only)"
 command = "shell: journalctl -u red@Dronefly -n 200 --no-pager | grep -E 'Red Config migrated|workspace'"
-expect = "Exactly one 'Red Config migrated to workspace DB' line, or none if the tarball already carried a workspace DB. Then `sqlite3 -readonly ~/.local/share/Red-DiscordBot/data/Dronefly/cogs/INatCog/workspace.db 'select * from schema_meta;'` reports the current schema version."
+expect = "Exactly one 'Red Config migrated to workspace DB' line, or none if the tarball already carried a workspace DB. Then `sqlite3 -readonly ~/.local/share/Dronefly/cogs/INatCog/workspace.db 'select * from schema_meta;'` reports the current schema version."
 why_manual = "The one-time import runs against whatever the backup happened to contain; only a live start shows which case you are in."
 
 

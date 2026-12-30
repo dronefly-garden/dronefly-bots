@@ -270,7 +270,7 @@ being at the standby's site also answers finding 9's Halifax concern.
 | 10.254.0.12 | `atutuwej` | **hub** (revised 2026-12-30); `wg-quick@dronefly0`, UDP 51820 on the public IP; `net.ipv4.ip_forward=1` when team peers are added |
 | 10.254.0.13 | standby in BC (if the BC offer is taken) | same role as `atutuwej`; its ingress is the BC hub's forwarding rule, or see finding 9 |
 | 10.254.0.20-29 | operator devices | one per device |
-| 10.254.0.30-59 | team members | one block per person (`/32` peers recorded in the hub config on `bgpc`; the roster and public keys live with the operator, not in this repo) |
+| 10.254.0.30-59 | team members | one block per person (`/32` peers recorded in the hub config on `atutuwej`; the roster and public keys live with the operator, not in this repo) |
 
 Rules the configuration must keep:
 
@@ -413,7 +413,7 @@ The two iNaturalist Discord team members already have SSH access and a sudoers r
   all (forced-command accounts running only a small ops helper); a shell with `hidepid=2` is the
   recommended shape.
 - **The roster and keys live with the operator**, not in this repo. Onboarding: (1) add the
-  device's WireGuard public key to the hub config on `bgpc`, (2) add the SSH public key to the
+  device's WireGuard public key to the hub config on `atutuwej`, (2) add the SSH public key to the
   person's account on `bgpc` (and its `dronefly-ops` membership), (3) test from the device over
   the overlay. Offboarding: remove the WireGuard peer (cuts the overlay everywhere), delete the
   account and keys on `bgpc`, and remove the existing standby access on `atutuwej`.
@@ -476,7 +476,8 @@ The two iNaturalist Discord team members already have SSH access and a sudoers r
   the Bell FTH hub (with its ONT) and the edge host `hope`, with no comms channel. The
   auto-failover plan therefore consumes only the primary's events (finding 10).
 - **Why it matters:** the ONT + hub + `hope` are the primary's internet path, and with the
-  overlay hub on `bgpc` they are everyone's way in. When that UPS drops, the bots lose Discord
+  overlay hub on `atutuwej` (revised 2026-12-30) the overlay itself survives a Halifax
+  outage, but `bgpc` vanishes from it when its edge drops. When that UPS drops, the bots lose Discord
   and iNat while `bgpc` still has power, and nothing can report it; the "primary up, no network"
   case is invisible to the prep today.
 - **Target:** an **intelligent, NUT-compatible UPS for the FTH/edge system** (`hope` + ONT +
@@ -502,8 +503,8 @@ The two iNaturalist Discord team members already have SSH access and a sudoers r
 | bot tokens, bot data, workspaces | yes (per-bot `0700` homes) | **no** |
 | deploy (`bin/deploy_bot`) | yes | open question (wrapper) |
 | standby access | yes | yes - existing SSH + sudoers, unchanged |
-| overlay | own devices; hub config on `bgpc` | own devices |
-| WireGuard config | hub config on `bgpc` | no |
+| overlay | own devices; hub config on `atutuwej` | own devices |
+| WireGuard config | hub config on `atutuwej` | no |
 
 ## Order of work
 

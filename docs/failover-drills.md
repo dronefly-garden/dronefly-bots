@@ -225,6 +225,36 @@ with the bundle, `check_standby` clean, roles set back.
 
 **Pass:** one host serves; the other is cold and aligned; nothing is merged silently.
 
+### S13 - Operator access from away from the desk: the phone and the laptop - doable now
+
+**Why it is a scenario:** an outage is exactly when the operator is least likely to be at
+their desk; the phone is the out-of-band tool. A failover that only works from the desk's
+ssh session is not one you can run from a cell network at 03:00.
+
+**Stages:** from the **phone** (on a cell network, not household wifi) and from the
+**laptop** (on a public hotspot), over ssh, and - once the overlay exists - as WireGuard
+peers of the hub (`atutuwej`): `ssh synrg@atutuwej.wrweo.ca`, then
+`~/dronefly-bots/bin/check_standby`, read `~/standby-sync/deployed.json`, and
+`sudo systemctl status red@Dronefly` on the standby. Use the regular phone client,
+**Termius**; the legacy **JuiceSSH Pro** is a fallback, not the plan.
+
+**Today:** at the last outage the phone had **no** ssh keypair authorized on `atutuwej`
+(wrweo) - the laptop and `bgpc` did. Each phone client carries its own ssh identity, so
+authorize Termius's key on `atutuwej` (in `~/.ssh/authorized_keys` of the account) and
+confirm the same hosts and keys work there; JuiceSSH Pro is no longer actively supported,
+so whatever is still used only there (it has features Termius lacks, e.g. swiping to
+type) should move to Termius and the old client be retired. The laptop's key is already
+authorized. When the overlay is up, both devices also get WireGuard keys of their own
+(overlay addresses 10.254.0.20-29) - per device, never copied from the desk.
+
+**When built:** the phone and laptop are overlay peers of the hub, so they reach `bgpc`
+over the tunnel (`10.254.0.11`) too; device peer keys are added to `atutuwej`'s hub
+config.
+
+**Pass:** both devices reach `atutuwej` and run the audit and the standby status over a
+non-household network; the phone's authorized key is Termius's, and nothing the
+run-through needs is only in JuiceSSH.
+
 ## Team training: what an operations team member should be able to do
 
 The two trusted members of the iNaturalist Discord team already have SSH + `sudoers` for

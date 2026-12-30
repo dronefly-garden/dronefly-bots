@@ -1,0 +1,312 @@
+#!/usr/bin/env python3
+"""Publish the standby sync bundle: the primary's refs and workspace DB snapshots.
+
+Run as `redbot` on the primary, from the systemd user timer `standby-publish.timer`.
+The standby cannot reach the primary (`bgpc` is LAN-only), so the bundle travels the
+direction that works - the same rsync over ssh `backup_redbot` already uses, same host,
+user, key and invocation - and `bin/apply_standby` on the standby applies it locally.
+
+The bundle (`~/standby-sync/` here, rsynced to `standby-sync/` on the standby) is:
+
+- `deployed.json`, the manifest: the `publish_id` and `published_at`, the `host` that
+  published it, each checkout's `branch`, `head` and `origin`, and each bot's workspace
+  DB `schema_version` and snapshot `sha256`;
+- `<Bot>/workspace.db`, the instance's workspace DB: a consistent copy taken with
+  sqlite's backup API, with the runtime-only `menu_sessions` table emptied when present
+  (never carried across hosts - see the failover plan in `dronefly-monorepo/docs/backlog.md`).
+
+Nothing is published if a snapshot or a git read fails: the previous bundle stays
+whole, and the standby's `sha256` check never sees a half-written one.
+
+Options:
+  --dry-run     print the refs and bots it would publish, and change nothing
+  --no-publish  build the bundle locally, do not rsync it to the standby
+
+Overrides: REDBOT_CONFIG, DRONEFLY_MONOREPO, SYNC_DIR, STANDBY_DEST, BACKUP_EXCLUDE.
+"""
+
+from __future__ import annotations
+
+import argparse
+from datetime import datetime, timezone
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import socket
+import sqlite3
+import subprocess  # nosec B404
+import sys
+
+# The workspace checkouts the primary runs (same list as `setup.sh` REPOS). A checkout
+# that is not on the primary is skipped with a warning; the standby only gets what the
+# primary actually runs.
+REPOS = (
+    "dronefly-monorepo",
+    "dronefly",
+    "dronefly-core",
+    "dronefly-discord",
+    "dronefly-cli",
+    "dronefly-miner",
+    "dronefly-doc",
+    "Red-DiscordBot",
+    "dronefly-bots",
+)
+MANIFEST_NAME = "deployed.json"
+DEFAULT_DEST = "atutuwej.wrweo.ca:standby-sync/"
+DEFAULT_EXCLUDE = "Pickerel"  # the retired instance, as in backup_redbot
+RSYNC_TIMEOUT = 600
+
+
+def say(text: str) -> None:
+    print(text)
+
+
+def find_monorepo() -> Path:
+    override = os.environ.get("DRONEFLY_MONOREPO")
+    if override:
+        return Path(override)
+    for candidate in (
+        Path.home() / "dronefly-monorepo",
+        Path.home() / "work" / "dronefly-monorepo",
+    ):
+        if (candidate / "pyproject.toml").is_file():
+            return candidate
+    raise SystemExit(
+        "publish_standby: no dronefly-monorepo checkout found; set DRONEFLY_MONOREPO"
+    )
+
+
+def git(repo_dir: Path, *args: str) -> str | None:
+    """Run git in a checkout, returning stripped stdout; None if it failed."""
+    done = subprocess.run(
+        ["git", "-c", "safe.directory=*", "-C", str(repo_dir), *args],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    if done.returncode != 0:
+        return None
+    return done.stdout.strip()
+
+
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as fp:
+        for chunk in iter(lambda: fp.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def collect_repos(base: Path) -> tuple[dict[str, dict], list[str]]:
+    """Read the refs each checkout is on. Returns (repos, errors)."""
+    repos: dict[str, dict] = {}
+    errors: list[str] = []
+    for name in REPOS:
+        path = base / name
+        if not (path / ".git").exists():
+            say(f"skip      : {name}: no checkout at {path}")
+            continue
+        head = git(path, "rev-parse", "--verify", "HEAD")
+        if head is None:
+            errors.append(f"{name}: cannot read HEAD ({path})")
+            continue
+        repos[name] = {
+            "branch": git(path, "branch", "--show-current") or "",
+            "head": head,
+            "origin": git(path, "remote", "get-url", "origin") or "",
+        }
+    return repos, errors
+
+
+def workspace_dbs(config_path: Path, exclude: set[str]) -> dict[str, Path]:
+    """Map each instance with a workspace DB to its path, from Red's own config.
+
+    Discovery is driven by `~/.config/Red-DiscordBot/config.json` (or REDBOT_CONFIG),
+    as in `backup_redbot`, so it needs no bot list and follows the instance's DATA_PATH.
+    """
+    try:
+        config = json.loads(config_path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise SystemExit(f"publish_standby: no Red config at {config_path}; set REDBOT_CONFIG")
+    except (OSError, json.JSONDecodeError) as exc:
+        raise SystemExit(f"publish_standby: cannot read {config_path}: {exc}")
+    dbs: dict[str, Path] = {}
+    for name, instance in sorted(config.items()):
+        if name in exclude:
+            say(f"skip      : {name}: excluded")
+            continue
+        data_path = Path(instance["DATA_PATH"])
+        db = data_path / "cogs" / "INatCog" / "workspace.db"
+        if not db.is_file():
+            say(f"skip      : {name}: no workspace DB at {db}")
+            continue
+        dbs[name] = db
+    return dbs
+
+def snapshot_workspace_db(source: Path, dest: Path) -> dict:
+    """Write a consistent copy of a live workspace DB to dest, without runtime state.
+
+    The live database is checkpointed (as `backup_redbot` does) and copied with
+    sqlite's backup API, so a bot writing while this runs cannot tear the copy. The
+    copy's `menu_sessions` rows are deleted (when the table exists) and its journal
+    mode reset to DELETE, so the result is one self-contained file. Returns its schema
+    version and sha256.
+    """
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.unlink(missing_ok=True)
+
+    live = sqlite3.connect(str(source), timeout=30)
+    try:
+        try:
+            live.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+        except sqlite3.Error as exc:
+            say(f"checkpoint failed: {source}: {exc}")
+        copy = sqlite3.connect(str(dest))
+        try:
+            live.backup(copy)
+        finally:
+            copy.close()
+    finally:
+        live.close()
+
+    copy = sqlite3.connect(str(dest))
+    copy.isolation_level = None  # autocommit: the DELETE and the pragma are not one transaction
+    try:
+        # A schema-5 database written before menu state existed has no menu_sessions
+        # table yet; the bot's next start creates it (CREATE TABLE IF NOT EXISTS), so
+        # there is nothing to empty. (Production's was in that state on 2026-12-30.)
+        has_sessions = copy.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'menu_sessions'"
+        ).fetchone()
+        if has_sessions:
+            copy.execute("DELETE FROM menu_sessions")
+        copy.execute("PRAGMA journal_mode = DELETE")
+        row = copy.execute("SELECT schema_version FROM schema_meta WHERE id = 1").fetchone()
+    finally:
+        copy.close()
+    if row is None:
+        raise sqlite3.OperationalError(f"{source}: workspace DB has no schema_meta row")
+    for suffix in ("-wal", "-shm"):
+        Path(str(dest) + suffix).unlink(missing_ok=True)
+
+    return {"schema_version": int(row[0]), "sha256": sha256_file(dest)}
+
+
+def rsync_command(bundle: Path, dest: str) -> list[str]:
+    """The publication step: same host, user, key and invocation `backup_redbot` uses."""
+    return ["rsync", "-a", "--delete", "-e", "ssh -o BatchMode=yes", f"{bundle}/", dest]
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--dry-run", action="store_true", help="change nothing")
+    parser.add_argument(
+        "--no-publish", action="store_true", help="build the bundle, do not rsync it"
+    )
+    args = parser.parse_args(argv)
+
+    config = Path(
+        os.environ.get("REDBOT_CONFIG", Path.home() / ".config" / "Red-DiscordBot" / "config.json")
+    )
+    exclude = {
+        name for name in os.environ.get("BACKUP_EXCLUDE", DEFAULT_EXCLUDE).split(",") if name
+    }
+    bundle = Path(os.environ.get("SYNC_DIR", Path.home() / "standby-sync"))
+    dest = os.environ.get("STANDBY_DEST", DEFAULT_DEST)
+
+    base = find_monorepo().parent
+    repos, errors = collect_repos(base)
+    dbs = workspace_dbs(config, exclude)
+
+    if args.dry_run:
+        for name, ref in repos.items():
+            branch = ref["branch"] or "(detached)"
+            say(f"repo      : {name} {branch} {ref['head'][:7]}")
+        for name, db in dbs.items():
+            say(f"bot       : {name} {db}")
+        for error in errors:
+            say(f"failed    : {error}")
+        say(f"(dry run: no bundle written, nothing published to {dest})")
+        return 1 if errors else 0
+
+    now = datetime.now(timezone.utc)
+    manifest = {
+        "publish_id": now.strftime("%Y%m%dT%H%M%SZ"),
+        "published_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "host": socket.gethostname(),
+        "repos": repos,
+        "bots": {},
+    }
+
+    # Snapshot every bot before touching the bundle: a failure must leave the previous
+    # bundle as the standby last saw it, never a manifest whose sha256 a half-written
+    # snapshot cannot match.
+    staged: list[tuple[str, Path, Path, dict]] = []
+    for bot, db in dbs.items():
+        tmp = bundle / bot / "workspace.db.new"
+        try:
+            meta = snapshot_workspace_db(db, tmp)
+        except (OSError, sqlite3.Error) as exc:
+            tmp.unlink(missing_ok=True)
+            say(f"failed    : {bot}: snapshot failed: {exc}")
+            errors.append(f"{bot}: snapshot failed")
+            continue
+        staged.append((bot, tmp, bundle / bot / "workspace.db", meta))
+        say(f"snapshot  : {bot} schema v{meta['schema_version']} {meta['sha256'][:12]}")
+
+    if not repos:
+        errors.append("no repos found")
+    if errors:
+        for _bot, tmp, _final, _meta in staged:
+            tmp.unlink(missing_ok=True)
+        for error in errors:
+            say(f"failed    : {error}")
+        say("nothing published")
+        return 1
+
+    bundle.mkdir(parents=True, exist_ok=True)
+    for bot, tmp, final, meta in staged:
+        tmp.replace(final)
+        manifest["bots"][bot] = meta
+
+    # A bot that no longer publishes is not part of the bundle any more.
+    for entry in bundle.iterdir():
+        if entry.name == MANIFEST_NAME or entry.name in dbs:
+            continue
+        if entry.is_dir():
+            shutil.rmtree(entry)
+        else:
+            entry.unlink()
+
+    # The manifest goes last and atomically: it is what the standby trusts.
+    tmp_manifest = bundle / (MANIFEST_NAME + ".new")
+    tmp_manifest.write_text(
+        json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
+    tmp_manifest.replace(bundle / MANIFEST_NAME)
+    say(
+        f"bundle    : {bundle} ({manifest['publish_id']}: {len(repos)} repos,"
+        f" {len(manifest['bots'])} bots)"
+    )
+
+    if args.no_publish:
+        say("(local only; nothing published)")
+        return 0
+
+    cmd = rsync_command(bundle, dest)
+    try:
+        done = subprocess.run(cmd, capture_output=True, text=True, timeout=RSYNC_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        say(f"failed    : rsync to {dest} timed out after {RSYNC_TIMEOUT}s")
+        return 1
+    if done.returncode != 0:
+        say(f"failed    : rsync to {dest}: {done.stderr.strip()}")
+        return 1
+    say(f"published : {dest} ({manifest['publish_id']})")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

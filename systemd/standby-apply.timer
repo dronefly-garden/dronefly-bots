@@ -1,0 +1,12 @@
+# Applies the standby sync bundle every 10 minutes, two minutes after the
+# primary's publish tick (standby-apply.service). A no-op when the standby
+# already matches the bundle.
+[Unit]
+Description=Apply the standby sync bundle every 10 minutes
+
+[Timer]
+OnCalendar=*:2/10
+Persistent=true
+
+[Install]
+WantedBy=timers.target

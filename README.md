@@ -59,10 +59,13 @@ and the "automate this next" backlog.
 Two hosts, and only one of them runs bots:
 
 - **primary** - `bgpc` (Halifax). Runs all four instances from
-  `/home/redbot/dronefly-monorepo` under `red@.service`, and publishes daily backups to
-  `hope.edennet` and the standby.
-- **standby** - `atutuwej.wrweo.ca`. Cold: receives the tarballs, runs nothing. Its
-  readiness is measured, not assumed:
+  `/home/redbot/dronefly-monorepo` under `red@.service`, publishes daily backups to
+  `hope.edennet` and the standby, and its `standby-publish.timer` runs `bin/publish_standby`
+  every 10 minutes: the refs manifest plus each bot's checkpointed `workspace.db` go to
+  `~/standby-sync` and are rsynced to the standby.
+- **standby** - `atutuwej.wrweo.ca`. Cold: receives the tarballs and the bundle, runs
+  nothing; its `standby-apply.timer` runs `bin/apply_standby` to put its checkouts, venv
+  and workspace DBs on the bundle. Its readiness is measured, not assumed:
 
 ```bash
 bin/check_standby                       # read-only audit, non-zero on any gap
@@ -75,8 +78,18 @@ containerised primary, and team access - is a parked plan:
 
 On `bgpc`, `~/bin/backup_redbot` and `~/bin/restore_redbot` are **symlinks into this
 checkout** (`~/dronefly-bots/bin/`), so `git -C ~/dronefly-bots pull` is the whole
-deployment for them. Do not copy them into `~/bin` by hand: that is how the installed
-backup script silently drifted ahead of the repo in December 2026.
+deployment for them; `~/bin/publish_standby` on `bgpc` and `~/bin/apply_standby` on the
+standby are installed the same way, and their systemd user units are symlinked from
+`systemd/` (`docs/hosts.md`, *The standby sync bundle*). Do not copy them into `~/bin` by
+hand: that is how the installed backup script silently drifted ahead of the repo in
+December 2026.
+
+The standby sync pair has a suite beside the scripts, using the real workspace schema
+from `dronefly.core.workspace.db`:
+
+```bash
+uv run --project ../dronefly-monorepo pytest -q tests     # from this checkout
+```
 
 ### Development instances (Apis, CuckooBee)
 

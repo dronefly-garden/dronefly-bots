@@ -12,9 +12,11 @@ and exits non-zero if anything is missing or out of step.
 
 Checks:
 
-- **repos** - every repo production runs is present on both hosts with the same
-  origin, branch and HEAD (the standby must track what production actually runs, not
-  a preferred branch).
+- **bundle** - the manifest the primary published (`~/standby-sync/deployed.json`,
+  written by `bin/publish_standby`) is present and recent.
+- **repos** - every repo the manifest lists is on the standby with the same origin,
+  branch and HEAD (the standby tracks what production published, not a preferred
+  branch; the expected refs come from the bundle, not a live read of the primary).
 - **env** - the monorepo venv's Python and the packages production resolves
   (`Red-DiscordBot`, `aiohttp`, `filelock`, `discord.py` and the `dronefly-*` set).
 - **service** - `red@.service` exists, is enabled, and starts Red through the monorepo
@@ -29,6 +31,8 @@ Nothing is written on either host, and no file content is read beyond version st
 from __future__ import annotations
 
 import argparse
+from datetime import datetime, timezone
+import json
 import subprocess
 import sys
 import time
@@ -58,6 +62,9 @@ PACKAGES = (
     "dronefly-miner",
 )
 BOTS = ("Dronefly", "Dumbo", "Polistes", "SeedWasp")
+BUNDLE_DIR = f"{RUN_DIR}/standby-sync"
+MANIFEST_NAME = "deployed.json"
+MAX_BUNDLE_AGE_HOURS = 2
 MAX_BACKUP_AGE_HOURS = 48
 MIN_FREE_GIB = 20
 
@@ -136,6 +143,26 @@ class Audit:
         else:
             self.add(group, name, FAIL, remote.splitlines()[0][:100] or detail)
 
+    def matches(
+        self,
+        group: str,
+        name: str,
+        cmd: str,
+        want: str,
+        normalize: Callable[[str], str] | None = None,
+    ) -> None:
+        """Compare the standby's output with a value the bundle manifest names."""
+        got = self.sh(cmd, remote=True)
+        if normalize is not None:
+            want = normalize(want)
+            got = None if got is None else normalize(got)
+        if got is None:
+            self.add(group, name, FAIL, f"missing on standby (bundle: {want or '?'})")
+        elif got != want:
+            self.add(group, name, FAIL, f"standby {got or '?'} != bundle {want or '?'}")
+        else:
+            self.add(group, name, PASS, got)
+
 
 
 def git(*args: str) -> str:
@@ -148,17 +175,66 @@ def _origin(url: str) -> str:
     return url.strip().rstrip("/").removesuffix(".git")
 
 
-def audit_repos(a: Audit) -> None:
-    for repo in REPOS:
+def audit_bundle(a: Audit) -> Optional[dict]:
+    """The bundle manifest the primary published; None if it is missing or unusable."""
+    raw = a.sh(f"cat {BUNDLE_DIR}/{MANIFEST_NAME}")
+    if raw is None:
+        a.add(
+            "bundle",
+            "manifest",
+            FAIL,
+            f"no {BUNDLE_DIR}/{MANIFEST_NAME} - is bin/publish_standby"
+            " (standby-publish.timer) running?",
+        )
+        return None
+    try:
+        manifest = json.loads(raw)
+        published = datetime.strptime(
+            manifest["published_at"], "%Y-%m-%dT%H:%M:%SZ"
+        ).replace(tzinfo=timezone.utc)
+    except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+        a.add("bundle", "manifest", FAIL, f"unusable: {exc}")
+        return None
+    age_hours = (time.time() - published.timestamp()) / 3600
+    status = PASS if age_hours <= MAX_BUNDLE_AGE_HOURS else FAIL
+    a.add(
+        "bundle",
+        "publish age",
+        status,
+        f"{age_hours:.1f}h old: {manifest.get('publish_id')} by {manifest.get('host')}",
+    )
+    return manifest
+
+
+def audit_repos(a: Audit, manifest: Optional[dict]) -> None:
+    repos = (manifest or {}).get("repos") or {}
+    if manifest is not None and not repos:
+        a.add("repos", "bundle repos", FAIL, "the bundle manifest lists no repos")
+    for repo in sorted(repos):
+        if repo not in REPOS:
+            a.add("repos", repo, FAIL, "not a workspace checkout name")
+            continue
+        want = repos[repo]
         path = f"{RUN_DIR}/{repo}"
-        a.compare(
+        a.matches(
             "repos",
             f"{repo} origin",
             git("-C", path, "remote", "get-url", "origin"),
+            want.get("origin", ""),
             normalize=_origin,
         )
-        a.compare("repos", f"{repo} branch", git("-C", path, "branch", "--show-current"))
-        a.compare("repos", f"{repo} HEAD", git("-C", path, "rev-parse", "--short", "HEAD"))
+        a.matches(
+            "repos",
+            f"{repo} branch",
+            git("-C", path, "branch", "--show-current"),
+            want.get("branch", ""),
+        )
+        a.matches(
+            "repos",
+            f"{repo} HEAD",
+            git("-C", path, "rev-parse", "--verify", "HEAD"),
+            want.get("head", ""),
+        )
 
 
 def audit_env(a: Audit) -> None:
@@ -298,7 +374,9 @@ def main(argv: List[str]) -> int:
     if audit.sh("true", remote=True, timeout=20) is None:
         print(f"standby audit: cannot reach {args.remote} over ssh - nothing checked")
         return 2
-    for check in (audit_repos, audit_env, audit_service, audit_data, audit_backups, audit_disk):
+    manifest = audit_bundle(audit)
+    audit_repos(audit, manifest)
+    for check in (audit_env, audit_service, audit_data, audit_backups, audit_disk):
         check(audit)
 
     print(f"standby audit: {args.remote}   (primary: {hostname.stdout.strip()})")

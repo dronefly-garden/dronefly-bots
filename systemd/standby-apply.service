@@ -1,0 +1,13 @@
+# User unit for redbot on the standby (atutuwej): apply the bundle the primary
+# published to ~/standby-sync - checkouts at the manifest's refs, venv synced,
+# workspace DBs replaced. Refuses while a Red instance runs on this host.
+# Install as redbot: symlink into ~/.config/systemd/user/ and enable
+# standby-apply.timer; redbot must linger on the standby (no login session there):
+#   loginctl enable-linger redbot      (docs/hosts.md, "The standby sync bundle")
+[Unit]
+Description=Apply the standby sync bundle (refs, venv and workspace DBs)
+
+[Service]
+Type=oneshot
+ExecStart=/home/redbot/dronefly-bots/bin/apply_standby
+TimeoutStartSec=900

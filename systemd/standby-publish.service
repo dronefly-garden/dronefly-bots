@@ -1,0 +1,12 @@
+# User unit for redbot on the primary (bgpc): publish the standby sync bundle
+# (the refs manifest and each bot's workspace DB snapshot) to ~/standby-sync and
+# rsync it to the standby over the ssh path backup_redbot already uses.
+# Install as redbot: symlink into /home/redbot/.config/systemd/user/ and enable
+# standby-publish.timer (docs/hosts.md, "The standby sync bundle").
+[Unit]
+Description=Publish the standby sync bundle (refs manifest and workspace snapshots)
+
+[Service]
+Type=oneshot
+ExecStart=/home/redbot/dronefly-bots/bin/publish_standby
+TimeoutStartSec=900

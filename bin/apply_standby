@@ -1,0 +1,436 @@
+#!/usr/bin/env python3
+"""Apply the standby sync bundle: check out its refs, sync the venv, replace the DBs.
+
+Run as `redbot` on the standby, from the systemd user timer `standby-apply.timer`.
+The bundle was rsynced by the primary's `bin/publish_standby` to `~/standby-sync`; its
+manifest (`deployed.json`) names the refs each checkout should be on and the sha256 of
+each bot's workspace DB snapshot. There is no link back to the primary: this needs
+none, so the last bundle stays replayable after the primary is gone.
+
+The run reconciles and is idempotent: a repeat with the same bundle - or one the
+standby already matches - changes nothing. It refuses, changing nothing further, when:
+
+- a Red instance is running on this host (the standby must be cold);
+- a checkout has uncommitted changes (it skips and reports, never forces);
+- a referenced commit is not on origin (it was not pushed from the primary);
+- a bundle snapshot's sha256 does not match the manifest (a torn or incomplete bundle;
+  the next publish replaces it);
+- the workspace DBs' schema version does not match the code just checked out.
+
+Options:
+  --bundle DIR      the bundle directory (default ~/standby-sync, or $SYNC_DIR)
+  --python VERSION  interpreter for `uv sync`, as setup.sh's --python (default: uv's)
+  --dry-run         print what would be done, and change nothing
+
+Overrides: REDBOT_CONFIG, DRONEFLY_MONOREPO, UV_BIN.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess  # nosec B404
+import sys
+
+# The workspace checkouts the primary publishes (same list as `setup.sh` REPOS).
+REPOS = (
+    "dronefly-monorepo",
+    "dronefly",
+    "dronefly-core",
+    "dronefly-discord",
+    "dronefly-cli",
+    "dronefly-miner",
+    "dronefly-doc",
+    "Red-DiscordBot",
+    "dronefly-bots",
+)
+MANIFEST_NAME = "deployed.json"
+
+
+class Failed(Exception):
+    """A step that could not be done; reported as `failed : ...` and an exit 1."""
+
+
+def say(text: str) -> None:
+    print(text)
+
+
+def find_monorepo() -> Path:
+    override = os.environ.get("DRONEFLY_MONOREPO")
+    if override:
+        return Path(override)
+    for candidate in (
+        Path.home() / "dronefly-monorepo",
+        Path.home() / "work" / "dronefly-monorepo",
+    ):
+        if (candidate / "pyproject.toml").is_file():
+            return candidate
+    raise SystemExit(
+        "apply_standby: no dronefly-monorepo checkout found; set DRONEFLY_MONOREPO"
+    )
+
+
+def git(repo_dir: Path, *args: str) -> str | None:
+    """Run git in a checkout, returning stripped stdout; None if it failed."""
+    done = subprocess.run(
+        ["git", "-c", "safe.directory=*", "-C", str(repo_dir), *args],
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    if done.returncode != 0:
+        return None
+    return done.stdout.strip()
+
+
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as fp:
+        for chunk in iter(lambda: fp.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def load_manifest(bundle: Path) -> dict:
+    path = bundle / MANIFEST_NAME
+    try:
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise Failed(
+            f"no bundle manifest at {path}; has the primary published (bin/publish_standby)?"
+        )
+    except json.JSONDecodeError as exc:
+        raise Failed(f"{path} is not valid JSON ({exc}); mid-publish? try again")
+    except OSError as exc:
+        raise Failed(f"cannot read {path}: {exc}")
+    if not isinstance(manifest, dict):
+        raise Failed(f"{path} is not a manifest object")
+    for key in ("publish_id", "published_at", "repos", "bots"):
+        if key not in manifest:
+            raise Failed(f"{path} has no {key!r} (not a bundle manifest?)")
+    if not isinstance(manifest["repos"], dict) or not isinstance(manifest["bots"], dict):
+        raise Failed(f"{path}: repos and bots must be objects")
+    return manifest
+
+
+def verify_bundle(bundle: Path, manifest: dict) -> list[str]:
+    """Check every snapshot the manifest names is present and matches its sha256.
+
+    A mismatch means the bundle is incomplete (a publish that failed, or mid-rsync).
+    Applying it would pair a manifest with the wrong database, so it is refused.
+    """
+    errors = []
+    for bot, meta in sorted(manifest["bots"].items()):
+        snapshot = bundle / bot / "workspace.db"
+        if not snapshot.is_file():
+            errors.append(f"{bot}: {snapshot} is missing")
+            continue
+        digest = sha256_file(snapshot)
+        if digest != meta.get("sha256"):
+            errors.append(f"{bot}: snapshot sha256 {digest[:12]} does not match the manifest")
+    return errors
+
+
+def running_instances() -> list[str]:
+    """Instances of Red running on this host (the standby must be cold to apply)."""
+    found: set[str] = set()
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            if entry.stat().st_uid != os.getuid():
+                continue
+            args = [
+                part.decode(errors="replace")
+                for part in (entry / "cmdline").read_bytes().split(b"\0")
+                if part
+            ]
+        except OSError:
+            continue
+        for i, arg in enumerate(args[:-1]):
+            if arg == "-m" and args[i + 1] == "redbot":
+                found.add(args[i + 2] if i + 2 < len(args) else "?")
+                break
+    return sorted(found)
+
+
+def reconcile_repo(path: Path, want: dict, *, dry_run: bool = False) -> str:
+    """Put one checkout on the manifest's refs. Returns 'current', 'updated' or 'cloned'."""
+    head = want.get("head", "")
+    branch = want.get("branch", "")
+    if not head:
+        raise Failed("the manifest entry has no head")
+    if (path / ".git").exists():
+        status = git(path, "status", "--porcelain")
+        if status is None:
+            raise Failed(f"git status failed in {path}")
+        if status:
+            raise Failed(f"uncommitted changes in {path}")
+        current_branch = git(path, "branch", "--show-current") or ""
+        current_head = git(path, "rev-parse", "--verify", "HEAD")
+        if current_head == head and current_branch == branch:
+            return "current"
+        if dry_run:
+            return "updated"
+        if git(path, "fetch", "--prune", "--quiet", "origin") is None:
+            raise Failed("could not fetch origin")
+        action = "updated"
+    else:
+        if path.exists() and any(path.iterdir()):
+            raise Failed(f"{path} exists and is not a git checkout")
+        if dry_run:
+            return "cloned"
+        origin = want.get("origin", "")
+        if not origin:
+            raise Failed("no origin in the manifest to clone from")
+        done = subprocess.run(
+            ["git", "clone", "--quiet", origin, str(path)],
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        if done.returncode != 0:
+            raise Failed(f"could not clone {origin}: {done.stderr.strip()}")
+        action = "cloned"
+    # The mirror can only take what is on origin: a commit that exists only on the
+    # primary has to be pushed before the bundle names it.
+    if git(path, "cat-file", "-e", f"{head}^{{commit}}") is None:
+        raise Failed(f"{head[:7]} is not in origin (unpushed on the primary?)")
+    if branch:
+        done = git(path, "checkout", "--quiet", "-B", branch, head)
+    else:
+        done = git(path, "checkout", "--quiet", "--detach", head)
+    if done is None:
+        raise Failed(f"could not check out {branch or '(detached)'} {head[:7]}")
+    return action
+
+
+def uv_bin() -> str | None:
+    override = os.environ.get("UV_BIN")
+    if override:
+        return override
+    found = shutil.which("uv")
+    if found:
+        return found
+    local = Path.home() / ".local" / "bin" / "uv"
+    return str(local) if local.is_file() else None
+
+
+def sync_env(monorepo: Path, python: str = "") -> None:
+    """Run `uv sync --locked` in the monorepo; raise Failed if it fails."""
+    uv = uv_bin()
+    if uv is None:
+        raise Failed("uv is not installed")
+    cmd = [uv, "sync", "--locked"]
+    if python:
+        cmd += ["--python", python]
+    done = subprocess.run(cmd, cwd=str(monorepo), capture_output=True, text=True)
+    if done.returncode != 0:
+        raise Failed(f"uv sync --locked failed: {done.stderr.strip() or done.stdout.strip()}")
+
+
+def code_schema_version(monorepo: Path) -> int:
+    """The SCHEMA_VERSION the checked-out dronefly-core expects, read through the venv."""
+    python = monorepo / ".venv" / "bin" / "python"
+    if not python.exists():
+        raise Failed(f"no venv python at {python}")
+    done = subprocess.run(
+        [
+            str(python),
+            "-c",
+            "from dronefly.core.workspace.db import SCHEMA_VERSION; print(SCHEMA_VERSION)",
+        ],
+        capture_output=True,
+        text=True,
+        cwd=str(monorepo),
+        timeout=120,
+    )
+    if done.returncode != 0:
+        raise Failed(f"cannot read SCHEMA_VERSION: {done.stderr.strip()}")
+    try:
+        return int(done.stdout.strip())
+    except ValueError:
+        raise Failed(f"SCHEMA_VERSION is not an integer: {done.stdout.strip()!r}")
+
+
+def replace_workspace_db(
+    db_path: Path, snapshot: Path, want_sha: str, *, dry_run: bool = False
+) -> str:
+    """Put a bundle snapshot in place atomically; returns 'current' or 'replaced'."""
+    if db_path.is_file() and sha256_file(db_path) == want_sha:
+        return "current"
+    if dry_run:
+        return "replaced"
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = db_path.with_name(db_path.name + ".new")
+    shutil.copyfile(snapshot, tmp)
+    if sha256_file(tmp) != want_sha:
+        tmp.unlink(missing_ok=True)
+        raise Failed(f"copy of {snapshot} did not match the manifest sha256")
+    os.replace(tmp, db_path)
+    # The old database's WAL and shared-memory files describe the old file; leave none.
+    for suffix in ("-wal", "-shm"):
+        db_path.with_name(db_path.name + suffix).unlink(missing_ok=True)
+    return "replaced"
+
+
+def instance_data_paths(config_path: Path) -> dict[str, Path]:
+    """Map each Red instance name to its DATA_PATH, from Red's own config."""
+    try:
+        config = json.loads(config_path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise Failed(f"no Red config at {config_path}; set REDBOT_CONFIG")
+    except (OSError, json.JSONDecodeError) as exc:
+        raise Failed(f"cannot read {config_path}: {exc}")
+    return {
+        name: Path(instance["DATA_PATH"])
+        for name, instance in config.items()
+        if isinstance(instance, dict) and "DATA_PATH" in instance
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument(
+        "--bundle",
+        default=os.environ.get("SYNC_DIR", str(Path.home() / "standby-sync")),
+        help="bundle directory (default ~/standby-sync, or $SYNC_DIR)",
+    )
+    parser.add_argument("--python", default="", help="interpreter for uv sync (as setup.sh)")
+    parser.add_argument("--dry-run", action="store_true", help="change nothing")
+    args = parser.parse_args(argv)
+
+    bundle = Path(args.bundle)
+    try:
+        manifest = load_manifest(bundle)
+    except Failed as exc:
+        say(f"failed    : {exc}")
+        return 1
+    say(
+        f"bundle    : {manifest['publish_id']} (published {manifest['published_at']}"
+        f" by {manifest.get('host', '?')})"
+    )
+
+    running = running_instances()
+    if running:
+        say(f"refusing  : a Red instance is running on this host: {', '.join(running)}")
+        return 1
+
+    errors = verify_bundle(bundle, manifest)
+    if errors:
+        for error in errors:
+            say(f"failed    : {error}")
+        say("nothing changed: the bundle is incomplete; the next publish replaces it")
+        return 1
+
+    monorepo = find_monorepo()
+    base = monorepo.parent
+
+    changed_repos: list[str] = []
+    failed = False
+    for name, want in sorted(manifest["repos"].items()):
+        if name not in REPOS:
+            say(f"failed    : {name}: not a workspace checkout name")
+            failed = True
+            continue
+        try:
+            action = reconcile_repo(base / name, want, dry_run=args.dry_run)
+        except Failed as exc:
+            say(f"failed    : {name}: {exc}")
+            failed = True
+            continue
+        if action != "current":
+            changed_repos.append(f"{name} ({action})")
+    if failed:
+        say("failed    : stopping; workspace DBs not replaced")
+        return 1
+    if changed_repos:
+        say(f"repos     : {', '.join(changed_repos)}")
+    else:
+        say(f"repos     : {len(manifest['repos'])} current")
+
+    venv_python = monorepo / ".venv" / "bin" / "python"
+    env_changed = bool(changed_repos) or not venv_python.exists()
+    if env_changed:
+        if args.dry_run:
+            say("venv      : would sync")
+        else:
+            try:
+                sync_env(monorepo, args.python)
+            except Failed as exc:
+                say(f"failed    : venv: {exc}")
+                return 1
+            say("venv      : synced")
+    else:
+        say("venv      : unchanged")
+
+    if manifest["bots"]:
+        versions = {meta.get("schema_version") for meta in manifest["bots"].values()}
+        if args.dry_run and not venv_python.exists():
+            say("schema    : not checked (dry run; no venv yet to read it from)")
+        else:
+            try:
+                expected = code_schema_version(monorepo)
+            except Failed as exc:
+                say(f"failed    : schema: {exc}")
+                return 1
+            if versions != {expected}:
+                say(
+                    f"refusing  : the bundle's workspace DBs are schema"
+                    f" {sorted(map(str, versions))}, the checked-out code expects"
+                    f" v{expected}; nothing replaced"
+                )
+                return 1
+
+    config_path = Path(
+        os.environ.get("REDBOT_CONFIG", Path.home() / ".config" / "Red-DiscordBot" / "config.json")
+    )
+    instances: dict[str, Path] = {}
+    if manifest["bots"]:
+        try:
+            instances = instance_data_paths(config_path)
+        except Failed as exc:
+            say(f"failed    : {exc}")
+            return 1
+
+    bot_changes: list[str] = []
+    for bot, meta in sorted(manifest["bots"].items()):
+        data = instances.get(bot)
+        if data is None:
+            say(f"failed    : {bot}: no such instance in {config_path}")
+            failed = True
+            continue
+        db = data / "cogs" / "INatCog" / "workspace.db"
+        try:
+            action = replace_workspace_db(
+                db, bundle / bot / "workspace.db", meta["sha256"], dry_run=args.dry_run
+            )
+        except (Failed, OSError) as exc:
+            say(f"failed    : {bot}: {exc}")
+            failed = True
+            continue
+        if action != "current":
+            bot_changes.append(f"{bot} ({action})")
+    if manifest["bots"]:
+        if bot_changes:
+            say(f"bots      : {', '.join(bot_changes)}")
+        else:
+            say(f"bots      : {len(manifest['bots'])} current")
+    if failed:
+        return 1
+
+    if args.dry_run:
+        say(f"(dry run: would apply {manifest['publish_id']}; nothing changed)")
+    elif changed_repos or env_changed or bot_changes:
+        say(f"applied   : {manifest['publish_id']}")
+    else:
+        say(f"aligned   : bundle {manifest['publish_id']} already applied, nothing to do")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

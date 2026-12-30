@@ -213,25 +213,74 @@ miner database, so steps 3-6 stay manual.
 
 ## Keeping it ready instead of assuming
 
-- **`bin/check_standby`** (this repo) compares the standby with the host you run it
-  from: repo origins/branches/HEADs, venv Python and the six packages production
-  resolves, the unit's enabled state and ExecStart, instance dirs, newest tarball age,
-  free space. It exits non-zero, so it can gate a release or run from cron.
-  Run it weekly, after any deployment that changes refs, and as pre-flight in the
-  release pass.
-- **Nightly code refresh on the standby**: `./setup.sh sync --from redbot@bgpc` (above),
-  safe precisely because the standby runs nothing - but its `--from` is a pull, and `bgpc`
-  is LAN-only: the standby cannot reach it (the direction that works is the primary's, the
-  one `backup_redbot` already uses). The parked decision
-  (`dronefly-monorepo/docs/backlog.md`, *Automatic failover and failback*, section 2) is
-  publish-and-apply: the primary publishes a bundle (workspace snapshots and a refs
-  manifest) over that same rsync and the standby applies it locally, so the refresh also
-  works with the primary gone. Putting the apply in cron on the standby is still to do -
-  `dronefly-monorepo/docs/backlog.md` Parked. Without it, "ready" decays the moment
+- **`bin/check_standby`** (this repo) compares the standby with the last published bundle
+  and with the host you run it from: repo origins/branches/HEADs against the bundle's
+  manifest, venv Python and the six packages production resolves, the unit's enabled
+  state and ExecStart, instance dirs, newest tarball age, free space. It exits non-zero,
+  so it can gate a release or run from cron. Run it weekly, after any deployment that
+  changes refs, and as pre-flight in the release pass.
+- **The standby refresh is the sync bundle, on timers**: `bin/publish_standby` on the
+  primary and `bin/apply_standby` on the standby, each a redbot user timer every 10
+  minutes (*The standby sync bundle* below). The `setup.sh sync --from redbot@bgpc` pull
+  (above) stays for the day the WireGuard overlay (`team-operations.md`) makes
+  standby -> primary reachable. Without the timers running, "ready" decays the moment
   production is redeployed.
 - **The failover runbook** is `dronefly-bots/checklists/failover.toml`, walked with
   `bin/run_checklist`. Its pre-flight runs `check_standby`, so the runbook starts by
   proving the target is worth failing over to.
+
+## The standby sync bundle: publish on the primary, apply on the standby (2026-12-30)
+
+The network is one way: `bgpc` is LAN-only, `atutuwej` is public, and the direction that
+works is the primary's (the one `backup_redbot`'s rsync and `check_standby`'s ssh already
+use). The refresh is built to that direction and split in two - no link from the standby
+to the primary exists, or is needed:
+
+- **Publish** - `bin/publish_standby`, run by the redbot user timer `standby-publish.timer`
+  on the primary every 10 minutes. It writes `~/standby-sync/`: `deployed.json` (the
+  manifest: `publish_id`, per repo branch/HEAD/origin, per bot schema version and snapshot
+  sha256) and `<Bot>/workspace.db` - a sqlite-backup copy of the live DB, `menu_sessions`
+  emptied when the table exists (production's schema-5 DB predates it), journal reset so
+  it is one file. One `rsync -a --delete` to `atutuwej` over the same ssh invocation as
+  the daily backups. A failed snapshot publishes nothing, leaving the previous bundle
+  whole.
+- **Apply** - `bin/apply_standby`, run by the redbot user timer `standby-apply.timer` on
+  the standby every 10 minutes, two after the publish tick. It reads the manifest
+  locally, checks out each repo at its HEAD from origin, `uv sync --locked` when a
+  checkout changed, and replaces each bot's `workspace.db` atomically (old `-wal`/`-shm`
+  removed). It refuses, changing nothing further, while a Red instance runs on the host,
+  on a dirty checkout, on an unpushed commit, on a snapshot whose sha256 does not match
+  the manifest, and on a schema mismatch with the code it just checked out. It reconciles
+  rather than replays: a run the standby already matches changes nothing (`aligned`). The
+  last bundle is replayable after the primary is gone.
+- **`bin/check_standby`** reads the same manifest: its `bundle` group fails when the
+  manifest is missing or older than 2 hours, and its repo checks compare the standby's
+  origin/branch/HEAD with the manifest, not a live read of the primary.
+
+Install (once, as the operator; the units live in `dronefly-bots/systemd/` and are
+symlinked into redbot's user unit directory, as the scripts are into `~/bin`). The
+standby had no user manager for `redbot` before this, hence the linger:
+
+    # on bgpc (redbot lingers already; /run/user/1002 is its runtime dir)
+    sudo -u redbot ln -sfn /home/redbot/dronefly-bots/bin/publish_standby /home/redbot/bin/publish_standby
+    sudo -u redbot ln -sfn /home/redbot/dronefly-bots/systemd/standby-publish.service /home/redbot/.config/systemd/user/
+    sudo -u redbot ln -sfn /home/redbot/dronefly-bots/systemd/standby-publish.timer /home/redbot/.config/systemd/user/
+    sudo -u redbot XDG_RUNTIME_DIR=/run/user/1002 systemctl --user daemon-reload
+    sudo -u redbot XDG_RUNTIME_DIR=/run/user/1002 systemctl --user enable --now standby-publish.timer
+
+    # on atutuwej
+    sudo loginctl enable-linger redbot
+    sudo -u redbot ln -sfn /home/redbot/dronefly-bots/bin/apply_standby /home/redbot/bin/apply_standby
+    sudo -u redbot ln -sfn /home/redbot/dronefly-bots/systemd/standby-apply.service /home/redbot/.config/systemd/user/
+    sudo -u redbot ln -sfn /home/redbot/dronefly-bots/systemd/standby-apply.timer /home/redbot/.config/systemd/user/
+    sudo -u redbot XDG_RUNTIME_DIR=/run/user/1002 systemctl --user daemon-reload
+    sudo -u redbot XDG_RUNTIME_DIR=/run/user/1002 systemctl --user enable --now standby-apply.timer
+
+(`mkdir -p /home/redbot/.config/systemd/user` on each host first if it does not exist;
+the standby had none.) Then prove it by hand: `sudo -u redbot /home/redbot/bin/publish_standby`
+on the primary, `sudo -u redbot /home/redbot/bin/apply_standby` on the standby, and
+`bin/check_standby` from the primary. `journalctl --user -u standby-publish` (and
+`-u standby-apply` on the standby) shows the timers' runs.
 
 ## Decisions this doc assumes
 

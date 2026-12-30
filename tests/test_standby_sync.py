@@ -1,0 +1,400 @@
+"""Tests for the standby sync: bin/publish_standby, bin/apply_standby, the manifest read.
+
+Run from this checkout with the shared virtualenv:
+
+    uv run --project ../dronefly-monorepo pytest -q tests
+
+The workspace DB fixtures use the real schema from `dronefly.core.workspace.db`, so the
+snapshot/apply tests run against the same v5 DDL the bots write.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+import hashlib
+import importlib.machinery
+import importlib.util
+import json
+import os
+from pathlib import Path
+import sqlite3
+import subprocess
+import sys
+
+import pytest
+
+BIN = Path(__file__).resolve().parents[1] / "bin"
+
+
+def load_script(name: str):
+    """Import an extensionless script from bin/ as a module."""
+    loader = importlib.machinery.SourceFileLoader(f"ops_{name}", str(BIN / name))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[loader.name] = module
+    loader.exec_module(module)
+    return module
+
+
+publish_standby = load_script("publish_standby")
+apply_standby = load_script("apply_standby")
+check_standby = load_script("check_standby")
+
+
+def git(cwd: Path, *args: str) -> str:
+    env = dict(os.environ)
+    env.update(
+        GIT_AUTHOR_NAME="Test",
+        GIT_AUTHOR_EMAIL="test@example.invalid",
+        GIT_COMMITTER_NAME="Test",
+        GIT_COMMITTER_EMAIL="test@example.invalid",
+    )
+    done = subprocess.run(
+        ["git", "-C", str(cwd), *args], capture_output=True, text=True, env=env
+    )
+    assert done.returncode == 0, f"git {' '.join(args)}: {done.stderr}"
+    return done.stdout.strip()
+
+
+def commit_repo(path: Path, files: dict[str, str]) -> str:
+    """Create (or add to) a working repo with the files committed; returns HEAD."""
+    path.mkdir(parents=True, exist_ok=True)
+    if not (path / ".git").exists():
+        git(path, "init", "--quiet", "-b", "main")
+    for name, content in files.items():
+        (path / name).write_text(content)
+    git(path, "add", ".")
+    git(path, "commit", "--quiet", "-m", "commit")
+    return git(path, "rev-parse", "HEAD")
+
+
+def create_workspace_db(path: Path, schema) -> None:
+    """A workspace DB with the real v5 schema and a little of everything in it."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(path))
+    try:
+        conn.executescript(schema.SCHEMA_V5_SQL)
+        conn.execute(
+            "INSERT INTO schema_meta (id, schema_version, updated_at) VALUES (1, ?, 'x')",
+            (schema.SCHEMA_VERSION,),
+        )
+        conn.execute("INSERT INTO scopes (namespace, key) VALUES ('workspace', 'global')")
+        conn.execute(
+            "INSERT INTO scoped_settings (scope_id, name, value_json)"
+            " VALUES (1, 'red_import_done', 'true')"
+        )
+        conn.execute(
+            "INSERT INTO menu_sessions (message_key, menu_kind, state_blob, expires_at,"
+            " created_at, updated_at)"
+            " VALUES ('m1', 'TaxonMenu', x'00', '2099-01-01T00:00:00Z', 'x', 'x')"
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def read_db(path: Path) -> dict:
+    conn = sqlite3.connect(str(path))
+    try:
+        return {
+            "schema_version": conn.execute(
+                "SELECT schema_version FROM schema_meta WHERE id = 1"
+            ).fetchone()[0],
+            "menu_sessions": conn.execute("SELECT count(*) FROM menu_sessions").fetchone()[0],
+            "settings": conn.execute(
+                "SELECT name, value_json FROM scoped_settings ORDER BY name"
+            ).fetchall(),
+        }
+    finally:
+        conn.close()
+
+
+REPO_FILES = {
+    "dronefly-monorepo": {
+        ".gitignore": ".venv/\n",
+        "pyproject.toml": "[project]\nname = 'dronefly-monorepo'\n",
+    },
+    "dronefly": {"file.txt": "one"},
+}
+
+
+def make_origin(tmp_path: Path, name: str, files: dict[str, str]) -> dict:
+    """A bare origin with two commits: the bundle's target, and one commit behind it."""
+    seed = tmp_path / "seed" / name
+    behind = commit_repo(seed, files)
+    (seed / "second.txt").write_text("two")
+    git(seed, "add", "second.txt")
+    git(seed, "commit", "--quiet", "-m", "second commit")
+    head = git(seed, "rev-parse", "HEAD")
+    bare = tmp_path / "origins" / f"{name}.git"
+    bare.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["git", "clone", "--bare", "--quiet", str(seed), str(bare)], check=True)
+    return {"bare": bare, "head": head, "behind": behind}
+
+
+@pytest.fixture(scope="session")
+def workspace_schema():
+    return pytest.importorskip("dronefly.core.workspace.db")
+
+
+@pytest.fixture
+def scenario(tmp_path, workspace_schema, monkeypatch):
+    """A primary that would publish, its bundle, and an empty standby with a Red config."""
+    origins = {name: make_origin(tmp_path, name, files) for name, files in REPO_FILES.items()}
+    primary = tmp_path / "primary"
+    for name, info in origins.items():
+        subprocess.run(
+            ["git", "clone", "--quiet", str(info["bare"]), str(primary / name)], check=True
+        )
+    primary_data = tmp_path / "primary-data" / "Dronefly"
+    primary_db = primary_data / "cogs" / "INatCog" / "workspace.db"
+    create_workspace_db(primary_db, workspace_schema)
+    primary_config = tmp_path / "primary-red-config.json"
+    primary_config.write_text(json.dumps({"Dronefly": {"DATA_PATH": str(primary_data)}}))
+
+    bundle = tmp_path / "standby-sync"
+    monkeypatch.setenv("REDBOT_CONFIG", str(primary_config))
+    monkeypatch.setenv("DRONEFLY_MONOREPO", str(primary / "dronefly-monorepo"))
+    monkeypatch.setenv("SYNC_DIR", str(bundle))
+    assert publish_standby.main(["--no-publish"]) == 0
+
+    standby = tmp_path / "standby"
+    standby_data = tmp_path / "standby-data" / "Dronefly"
+    standby_data.mkdir(parents=True)
+    standby_config = tmp_path / "standby-red-config.json"
+    standby_config.write_text(json.dumps({"Dronefly": {"DATA_PATH": str(standby_data)}}))
+
+    sync_calls: list[Path] = []
+    monkeypatch.setattr(apply_standby, "running_instances", lambda: [])
+    monkeypatch.setattr(
+        apply_standby, "sync_env", lambda monorepo, python="": sync_calls.append(monorepo)
+    )
+    monkeypatch.setattr(
+        apply_standby, "code_schema_version", lambda monorepo: workspace_schema.SCHEMA_VERSION
+    )
+    monkeypatch.setenv("REDBOT_CONFIG", str(standby_config))
+    monkeypatch.setenv("DRONEFLY_MONOREPO", str(standby / "dronefly-monorepo"))
+    return {
+        "origins": origins,
+        "primary_db": primary_db,
+        "bundle": bundle,
+        "manifest": json.loads((bundle / "deployed.json").read_text()),
+        "standby": standby,
+        "standby_db": standby_data / "cogs" / "INatCog" / "workspace.db",
+        "sync_calls": sync_calls,
+    }
+
+
+def test_publish_manifest_and_snapshots(scenario, workspace_schema):
+    manifest = scenario["manifest"]
+    assert set(manifest["repos"]) == set(REPO_FILES)
+    for name, info in scenario["origins"].items():
+        entry = manifest["repos"][name]
+        assert entry["head"] == info["head"]
+        assert entry["branch"] == "main"
+        assert entry["origin"] == str(info["bare"])
+    assert set(manifest["bots"]) == {"Dronefly"}
+    meta = manifest["bots"]["Dronefly"]
+    snapshot = scenario["bundle"] / "Dronefly" / "workspace.db"
+    assert meta["schema_version"] == workspace_schema.SCHEMA_VERSION
+    assert meta["sha256"] == hashlib.sha256(snapshot.read_bytes()).hexdigest()
+    assert sorted(p.name for p in snapshot.parent.iterdir()) == ["workspace.db"]
+    dump = read_db(snapshot)
+    assert dump["menu_sessions"] == 0
+    assert ("red_import_done", "true") in dump["settings"]
+    # the live database was read, not modified
+    assert read_db(scenario["primary_db"])["menu_sessions"] == 1
+
+
+def test_publish_dry_run_changes_nothing(tmp_path, monkeypatch):
+    origin = make_origin(tmp_path, "dronefly-monorepo", REPO_FILES["dronefly-monorepo"])
+    primary = tmp_path / "primary"
+    subprocess.run(
+        ["git", "clone", "--quiet", str(origin["bare"]), str(primary / "dronefly-monorepo")],
+        check=True,
+    )
+    config = tmp_path / "red.json"
+    config.write_text("{}")
+    bundle = tmp_path / "standby-sync"
+    monkeypatch.setenv("REDBOT_CONFIG", str(config))
+    monkeypatch.setenv("DRONEFLY_MONOREPO", str(primary / "dronefly-monorepo"))
+    monkeypatch.setenv("SYNC_DIR", str(bundle))
+    assert publish_standby.main(["--dry-run"]) == 0
+    assert not bundle.exists()
+
+
+def test_snapshot_tolerates_a_db_without_menu_sessions(tmp_path, workspace_schema):
+    # Production's schema-5 DB on 2026-12-30 predated the menu_sessions table.
+    live = tmp_path / "live" / "workspace.db"
+    create_workspace_db(live, workspace_schema)
+    conn = sqlite3.connect(str(live))
+    try:
+        conn.execute("DROP TABLE menu_sessions")
+        conn.commit()
+    finally:
+        conn.close()
+    snapshot = tmp_path / "snap" / "workspace.db"
+    meta = publish_standby.snapshot_workspace_db(live, snapshot)
+    assert meta["schema_version"] == workspace_schema.SCHEMA_VERSION
+    assert snapshot.is_file()
+
+
+def test_snapshot_reads_committed_wal_rows(tmp_path, workspace_schema):
+    live = tmp_path / "live" / "workspace.db"
+    create_workspace_db(live, workspace_schema)
+    writer = sqlite3.connect(str(live))
+    try:
+        writer.execute("PRAGMA journal_mode = WAL;")
+        writer.execute("INSERT INTO scopes (namespace, key) VALUES ('server', 'wal-row')")
+        writer.commit()
+        assert Path(str(live) + "-wal").exists()
+        snapshot = tmp_path / "bundle" / "Dronefly" / "workspace.db"
+        meta = publish_standby.snapshot_workspace_db(live, snapshot)
+    finally:
+        writer.close()
+    assert meta["schema_version"] == workspace_schema.SCHEMA_VERSION
+    conn = sqlite3.connect(str(snapshot))
+    try:
+        rows = [row[0] for row in conn.execute("SELECT key FROM scopes")]
+    finally:
+        conn.close()
+    assert "wal-row" in rows
+    assert not Path(str(snapshot) + "-wal").exists()
+
+
+def test_failed_publish_keeps_previous_bundle(scenario):
+    bundle = scenario["bundle"]
+    manifest_before = (bundle / "deployed.json").read_text()
+    snapshot = bundle / "Dronefly" / "workspace.db"
+    sha_before = hashlib.sha256(snapshot.read_bytes()).hexdigest()
+    # an empty database: no schema_meta row, so the snapshot cannot succeed
+    scenario["primary_db"].unlink()
+    sqlite3.connect(str(scenario["primary_db"])).close()
+    assert publish_standby.main(["--no-publish"]) == 1
+    assert (bundle / "deployed.json").read_text() == manifest_before
+    assert hashlib.sha256(snapshot.read_bytes()).hexdigest() == sha_before
+    assert not (bundle / "Dronefly" / "workspace.db.new").exists()
+
+
+def test_apply_clones_checkouts_and_replaces_dbs(scenario):
+    assert apply_standby.main(["--bundle", str(scenario["bundle"])]) == 0
+    for name, info in scenario["origins"].items():
+        path = scenario["standby"] / name
+        assert (path / ".git").is_dir()
+        assert git(path, "rev-parse", "HEAD") == info["head"]
+        assert git(path, "branch", "--show-current") == "main"
+    assert scenario["sync_calls"]  # checkouts changed, so uv sync ran
+    dump = read_db(scenario["standby_db"])
+    assert dump["schema_version"] == scenario["manifest"]["bots"]["Dronefly"]["schema_version"]
+    assert dump["menu_sessions"] == 0
+    assert ("red_import_done", "true") in dump["settings"]
+    assert hashlib.sha256(scenario["standby_db"].read_bytes()).hexdigest() == (
+        scenario["manifest"]["bots"]["Dronefly"]["sha256"]
+    )
+
+
+def test_apply_second_run_is_a_noop(scenario, capsys):
+    assert apply_standby.main(["--bundle", str(scenario["bundle"])]) == 0
+    scenario["sync_calls"].clear()
+    venv_python = scenario["standby"] / "dronefly-monorepo" / ".venv" / "bin" / "python"
+    venv_python.parent.mkdir(parents=True)
+    venv_python.write_text("#!/bin/sh\n")
+    capsys.readouterr()
+    assert apply_standby.main(["--bundle", str(scenario["bundle"])]) == 0
+    assert scenario["sync_calls"] == []
+    assert "already applied" in capsys.readouterr().out
+
+
+def test_apply_moves_a_behind_checkout_to_the_bundle(scenario, capsys):
+    assert apply_standby.main(["--bundle", str(scenario["bundle"])]) == 0
+    path = scenario["standby"] / "dronefly"
+    git(path, "reset", "--hard", scenario["origins"]["dronefly"]["behind"])
+    capsys.readouterr()
+    assert apply_standby.main(["--bundle", str(scenario["bundle"])]) == 0
+    assert git(path, "rev-parse", "HEAD") == scenario["origins"]["dronefly"]["head"]
+    assert "dronefly (updated)" in capsys.readouterr().out
+
+
+def test_apply_refuses_a_dirty_checkout(scenario, capsys):
+    assert apply_standby.main(["--bundle", str(scenario["bundle"])]) == 0
+    scenario["standby_db"].unlink()  # would be replaced, if the run got that far
+    (scenario["standby"] / "dronefly" / "scratch.txt").write_text("dirty")
+    capsys.readouterr()
+    assert apply_standby.main(["--bundle", str(scenario["bundle"])]) == 1
+    assert "uncommitted changes" in capsys.readouterr().out
+    assert not scenario["standby_db"].exists()
+
+
+def test_apply_refuses_a_schema_mismatch(scenario, monkeypatch, capsys):
+    assert apply_standby.main(["--bundle", str(scenario["bundle"])]) == 0
+    scenario["standby_db"].unlink()
+    monkeypatch.setattr(apply_standby, "code_schema_version", lambda monorepo: 6)
+    capsys.readouterr()
+    assert apply_standby.main(["--bundle", str(scenario["bundle"])]) == 1
+    assert "refusing" in capsys.readouterr().out
+    assert not scenario["standby_db"].exists()
+
+
+def test_apply_refuses_an_incomplete_bundle(scenario, capsys):
+    snapshot = scenario["bundle"] / "Dronefly" / "workspace.db"
+    snapshot.write_bytes(snapshot.read_bytes() + b"\x00")
+    assert apply_standby.main(["--bundle", str(scenario["bundle"])]) == 1
+    assert "does not match" in capsys.readouterr().out
+    assert not (scenario["standby"] / "dronefly").exists()
+
+
+def test_apply_refuses_an_unpushed_commit(scenario, capsys):
+    manifest = scenario["manifest"]
+    manifest["repos"]["dronefly"]["head"] = "0" * 40
+    (scenario["bundle"] / "deployed.json").write_text(json.dumps(manifest))
+    assert apply_standby.main(["--bundle", str(scenario["bundle"])]) == 1
+    assert "is not in origin" in capsys.readouterr().out
+    assert not scenario["standby_db"].exists()
+
+
+def test_apply_without_a_bundle(tmp_path, monkeypatch):
+    monkeypatch.setattr(apply_standby, "running_instances", lambda: [])
+    assert apply_standby.main(["--bundle", str(tmp_path / "nope")]) == 1
+
+
+def test_rsync_command_is_the_backup_channels(tmp_path):
+    cmd = publish_standby.rsync_command(
+        tmp_path / "standby-sync", "atutuwej.wrweo.ca:standby-sync/"
+    )
+    assert cmd[:5] == ["rsync", "-a", "--delete", "-e", "ssh -o BatchMode=yes"]
+    assert cmd[5].endswith("/standby-sync/")
+    assert cmd[6] == "atutuwej.wrweo.ca:standby-sync/"
+
+
+def test_check_standby_reads_the_bundle_manifest(monkeypatch):
+    fresh = {
+        "publish_id": "20261230T120000Z",
+        "published_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "host": "bgpc",
+        "repos": {"dronefly": {"branch": "main", "head": "a" * 40, "origin": "o"}},
+        "bots": {},
+    }
+    audit = check_standby.Audit("synrg@standby")
+    audit.sh = lambda cmd, remote=False, timeout=30: json.dumps(fresh)
+    assert check_standby.audit_bundle(audit) == fresh
+    assert [r.status for r in audit.results] == [check_standby.PASS]
+
+    stale = dict(fresh, published_at="2026-01-01T00:00:00Z")
+    audit = check_standby.Audit("synrg@standby")
+    audit.sh = lambda cmd, remote=False, timeout=30: json.dumps(stale)
+    assert check_standby.audit_bundle(audit) is not None
+    assert [r.status for r in audit.results] == [check_standby.FAIL]
+
+    audit = check_standby.Audit("synrg@standby")
+    audit.sh = lambda cmd, remote=False, timeout=30: None
+    assert check_standby.audit_bundle(audit) is None
+    assert [r.status for r in audit.results] == [check_standby.FAIL]
+
+
+def test_check_standby_matches_compares_with_the_manifest():
+    audit = check_standby.Audit("synrg@standby")
+    audit.sh = lambda cmd, remote=False, timeout=30: "main"
+    audit.matches("repos", "x branch", "git branch", "main")
+    assert audit.results[-1].status == check_standby.PASS
+    audit.matches("repos", "y branch", "git branch", "other")
+    assert audit.results[-1].status == check_standby.FAIL

@@ -1,0 +1,12 @@
+# Publishes the standby sync bundle every 10 minutes (standby-publish.service).
+# A missed tick is caught up on the next one; the timer itself does not catch up
+# from a long stop (Persistent only shortens the gap after a boot).
+[Unit]
+Description=Publish the standby sync bundle every 10 minutes
+
+[Timer]
+OnCalendar=*:0/10
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -291,6 +291,19 @@ on the primary, `sudo -u redbot /home/redbot/bin/apply_standby` on the standby, 
 `bin/check_standby` from the primary. `journalctl --user -u standby-publish` (and
 `-u standby-apply` on the standby) shows the timers' runs.
 
+**Verified 2026-12-30.** Installed the same day; the publish timer ran on schedule
+(`20261230T132040Z`, `133040Z`, `134040Z`, `135040Z` - 9 repos and 2 bots each) and rsynced
+each bundle to `atutuwej`. The standby's apply timer first fired at 13:42:07 UTC and
+failed at `uv sync --locked`: the primary's checkouts were still the mixed state the
+December 28 hotfix left (`dronefly` at `0.7.0.dev3`, the rest at `0.7.0.dev1`, with a
+uv-rewritten `uv.lock` modified in the working tree - the manifest cannot carry a dirty
+file, and the standby's clean checkouts refused the lock). With the production checkouts
+caught up to `main` (all clean, the `uv.lock` change reverted first) and the bots
+restarted (`Dronefly` and `SeedWasp` smoke-tested), the 13:50:40 publish carried the new
+refs and the 13:52:07 apply reported `repos: 8 updated`, `venv: synced`,
+`bots: Dronefly (replaced), SeedWasp (replaced)`, `applied 20261230T135040Z`.
+`bin/check_standby --quiet`: **53 passed, 0 failed**.
+
 ## Decisions this doc assumes
 
 - The standby tracks production's **actual** refs, including `dronefly-core` on a

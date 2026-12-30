@@ -91,6 +91,30 @@ from `dronefly.core.workspace.db`:
 uv run --project ../dronefly-monorepo pytest -q tests     # from this checkout
 ```
 
+### Routine restarts and the iNat check
+
+Restarting production is quick enough to do unannounced: `systemctl restart red@<Bot>`
+on the primary, or the bot's own `,restart` (exit 26, straight back, so it picks up new
+code). The blip is seconds.
+
+It is still the one moment a bot can fail to answer someone, so the habit is to check
+for just that, on the iNaturalist Discord server where the bots are most used:
+
+1. **Mark the bot conversations read** on the iNat server before restarting, so what is
+   new since is visible afterwards.
+2. **Restart from the Dronefly support server**: `,restart` (Dronefly) and `w,restart`
+   (SeedWasp - its prefix is `w,`). The quick smoke test on the way back is `,t my
+   birds` and `w,t my birds`.
+3. **Check back on the iNat server** for anyone who tried a command during the blip and
+   looked confused when it went unanswered. The restart was unannounced, so they have no
+   way to know it was just a blip - a follow-up from the operator is the point of this
+   step.
+
+The other servers are not checked: the bots are in dozens of them, the blip is short, and
+the operator has never heard anyone complain about one - if someone does, they know where
+to find us (the support server). Even stacked (a deploy of both bots, the catch-up to a
+new set), the whole procedure is a couple of minutes.
+
 ### Development instances (Apis, CuckooBee)
 
 `bin/apis.sh` and `bin/cuckoobee.sh` run the two development instances in a console, not under

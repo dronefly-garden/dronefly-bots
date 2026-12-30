@@ -220,8 +220,15 @@ miner database, so steps 3-6 stay manual.
   Run it weekly, after any deployment that changes refs, and as pre-flight in the
   release pass.
 - **Nightly code refresh on the standby**: `./setup.sh sync --from redbot@bgpc` (above),
-  safe precisely because the standby runs nothing. Putting it in cron there is still to do
-  - `dronefly-monorepo/docs/backlog.md` Parked. Without it, "ready" decays the moment production is redeployed.
+  safe precisely because the standby runs nothing - but its `--from` is a pull, and `bgpc`
+  is LAN-only: the standby cannot reach it (the direction that works is the primary's, the
+  one `backup_redbot` already uses). The parked decision
+  (`dronefly-monorepo/docs/backlog.md`, *Automatic failover and failback*, section 2) is
+  publish-and-apply: the primary publishes a bundle (workspace snapshots and a refs
+  manifest) over that same rsync and the standby applies it locally, so the refresh also
+  works with the primary gone. Putting the apply in cron on the standby is still to do -
+  `dronefly-monorepo/docs/backlog.md` Parked. Without it, "ready" decays the moment
+  production is redeployed.
 - **The failover runbook** is `dronefly-bots/checklists/failover.toml`, walked with
   `bin/run_checklist`. Its pre-flight runs `check_standby`, so the runbook starts by
   proving the target is worth failing over to.

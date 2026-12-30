@@ -366,6 +366,12 @@ def test_rsync_command_is_the_backup_channels(tmp_path):
     assert cmd[6] == "atutuwej.wrweo.ca:standby-sync/"
 
 
+def test_standby_scripts_know_the_same_checkouts():
+    # The bundle manifest lists every checkout publish_standby publishes, and the
+    # audit must accept exactly the same set of names.
+    assert set(check_standby.REPOS) == set(publish_standby.REPOS) == set(apply_standby.REPOS)
+
+
 def test_check_standby_reads_the_bundle_manifest(monkeypatch):
     fresh = {
         "publish_id": "20261230T120000Z",

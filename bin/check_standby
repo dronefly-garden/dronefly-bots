@@ -49,6 +49,7 @@ REPOS = (
     "dronefly-discord",
     "dronefly-cli",
     "dronefly-miner",
+    "dronefly-doc",
     "Red-DiscordBot",
     "dronefly-bots",
 )

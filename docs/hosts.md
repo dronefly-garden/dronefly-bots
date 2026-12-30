@@ -245,3 +245,21 @@ miner database, so steps 3-6 stay manual.
   only untars, so a host without the cogs would come up with none - and this standby,
   with its 2026-05 copies, would come up on stale ones without saying so. Moving the
   runbook to `redbot-setup restore --no-prompt` is recorded in `dronefly-monorepo/docs/backlog.md`.
+
+## Access, and the team-operations plan (2026-12-30)
+
+`bgpc` is reachable from the household LAN (`ssh` as `synrg`); the Bell-supplied FTH hub at the
+edge can forward ports to it, so it can be made reachable from outside directly - `hope.edennet`
+on port 2202 is only the operator's current personal SSH jump, not a requirement. `atutuwej` is
+public and two trusted members of the iNaturalist Discord team have SSH access there plus a
+sudoers rule for start/stop/restart of the standby units - that access is unchanged. `bgpc`'s
+existing WireGuard is a NetworkManager connection (`bg-debian`, 10.253.0.51/32, routes
+10.253.0.0/24 and 192.168.100.0/24) with one peer, an Azure Windows VM - a separate network, not
+the ops one. The Bell FTH hub (with its ONT) and `hope` are on a separate, older UPS with no
+monitoring, unlike `bgpc`'s NUT-monitored one (`team-operations.md` §7 covers replacing it).
+
+A parked plan for shared team maintenance - a dedicated WireGuard overlay with `bgpc` as the
+hub (a UDP forward on the Bell FTH hub), one account and workspace per bot, production in
+Docker on `bgpc`, and per-person team accounts holding the standby's verbs - is
+[`team-operations.md`](team-operations.md) (recorded 2026-12-30; nothing implemented yet).
+Read it before changing any of the above.

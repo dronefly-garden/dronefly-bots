@@ -69,6 +69,10 @@ bin/check_standby                       # read-only audit, non-zero on any gap
 bin/run_checklist checklists/failover.toml   # the runbook, if the primary is gone
 ```
 
+Shared team maintenance - the WireGuard overlay, one account and workspace per bot, the
+containerised primary, and team access - is a parked plan:
+[docs/team-operations.md](docs/team-operations.md).
+
 On `bgpc`, `~/bin/backup_redbot` and `~/bin/restore_redbot` are **symlinks into this
 checkout** (`~/dronefly-bots/bin/`), so `git -C ~/dronefly-bots pull` is the whole
 deployment for them. Do not copy them into `~/bin` by hand: that is how the installed

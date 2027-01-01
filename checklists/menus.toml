@@ -143,6 +143,13 @@ title = "Owner-only paginated menus are not persisted"
 command = "discord: a.taxon list birds   and/or   a.obs search birds   then   shell: sqlite3 -readonly ~/.local/share/Red-DiscordBot/data/Apis/cogs/INatCog/workspace.db \"select count(*) from menu_sessions;\""
 expect = "The owner-only TaxonListMenu/ObservationSearchMenu displays show their controls, but no new `menu_sessions` row is created for them; the count is unchanged from before the commands."
 
+[[section.step]]
+id = "persistence.inactive"
+title = "An unpersisted menu answers cleanly after a restart"
+setup = "Post an owner-only menu (`a.taxon list birds` or `a.obs search birds`) and note its message."
+command = "discord: a.restart   then, once the bot is back, press a button or select on that menu"
+expect = "The press is answered with an ephemeral `This menu is no longer active. Please run the command again.`, the message's components are cleared, and there is no `Apis didn't respond in time` client notice and no Traceback. A second press is not possible since the controls are gone."
+
 
 [[section.step]]
 id = "persistence.expired"

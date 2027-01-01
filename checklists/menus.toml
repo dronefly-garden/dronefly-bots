@@ -71,7 +71,7 @@ expect = "`a.topobs` (when the leaderboard has more than one page) shows Back/Fo
 [[section.step]]
 id = "controls.notices"
 title = "Cancel/keep notices no longer add reactions"
-command = "discord: a.taxon list birds   then   a.life my   then   a.bonap <a vascular plant>"
+command = "discord: a.taxon list birds   then   a.life my   then   a.t bonap <a vascular plant>"
 expect = "`taxon list` and `life` show their TaxonListMenu controls; `bonap` notices are plain messages or a Stop-button view. Pressing Stop dismisses where offered; no message gains a reaction button, and no cancel/keep reaction is added."
 
 [[section]]

@@ -1,0 +1,18 @@
+# System unit for redbot on the primary: audit the standby against this host
+# (bin/check_standby --remote). Read-only on both hosts; a gap fails the unit
+# and lands in the journal, so drift is reported before a failover needs it.
+# Install: copy next to red@.service in /etc/systemd/system, then
+#   systemctl daemon-reload && systemctl enable --now check-standby.timer
+# Primary only: the audit runs from here against the standby over ssh.
+# (docs/hosts.md, "Scheduled host jobs").
+[Unit]
+Description=Audit the standby host (bin/check_standby)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=redbot
+Group=redbot
+ExecStart=/home/redbot/dronefly-bots/bin/check_standby --remote redbot@atutuwej.wrweo.ca --quiet
+TimeoutStartSec=300

@@ -1,0 +1,11 @@
+# Refreshes taxa.db daily at 01:00 local time (dronefly-miner.service). A missed
+# tick runs once after the next boot (Persistent=true).
+[Unit]
+Description=Refresh the shared taxa.db daily
+
+[Timer]
+OnCalendar=*-*-* 01:00:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

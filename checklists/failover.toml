@@ -161,9 +161,9 @@ why_manual = "Choosing where the surviving copy of the data lives is a decision,
 
 [[section.step]]
 id = "publish.cron"
-title = "The daily backup is scheduled on this host"
-command = "shell: crontab -l | grep -F backup_redbot"
-expect = "The 04:00 entry exists. Copy the primary's crontab entries for the backup job (and any other redbot jobs: miner rebuild, log rotation) - the standby never needed them before."
+title = "The backup and the miner timer are scheduled on this host"
+command = "shell: crontab -l | grep -F backup_redbot && systemctl is-enabled dronefly-miner.timer"
+expect = "The 04:00 backup entry exists (copy the primary's crontab line; log rotation likewise if it has one) and `dronefly-miner.timer` reports `enabled` - the daily taxa.db refresh and the weekly standby audit are systemd timers now, not crontab entries (docs/hosts.md, *Scheduled host jobs*; enable it with `sudo systemctl enable --now dronefly-miner.timer` if it is not)."
 
 [[section.step]]
 id = "publish.rest"

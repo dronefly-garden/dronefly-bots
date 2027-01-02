@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+"""Report a missing optional privileged intent from an instance's logs.
+
+inatcog logs one warning per missing optional privileged intent at startup
+(`inatcog/intents.py`), and nothing else watches for it: an instance that loses
+Guild Members or Message Content (a re-invite, or Discord disabling them after
+the privileged-intent review) degrades silently until someone reads the log.
+This turns that warning into an exit status so it can run from a timer.
+
+    bin/check_intents                               # Apis, the console instance
+    bin/check_intents --instance CuckooBee
+    bin/check_intents --logs-dir ~/.local/share/Red-DiscordBot/data/Apis/core/logs
+    bin/check_intents --journal-unit red@Dronefly   # a systemd instance instead
+
+Console instances (Apis, CuckooBee) log to Red's per-instance files under
+`~/.local/share/Red-DiscordBot/data/<Instance>/core/logs/`: `latest.log` is the
+current run and Red rotates it to `previous.log` on start. The warning stays in
+`latest.log` for the life of the process, so a daily check sees it whenever the
+intent was lost; a *running* instance only notices a change at its next start.
+A systemd instance (`red@.service`) logs to the journal, which is what
+`--journal-unit` reads (with `--since`, default `-1 day`; widen it if the
+instance has not restarted lately, since the warning is written at startup).
+
+Exit status: 0 no warning, 1 warning found, 2 no log to read.
+"""
+
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+import subprocess
+import sys
+from typing import List, Optional
+
+DEFAULT_INSTANCE = "Apis"
+DEFAULT_LOGS_DIR = Path.home() / ".local/share/Red-DiscordBot/data"
+LOG_NAMES = ("latest.log", "previous.log")
+# The text of `inatcog.intents.missing_intent_message`: "The bot's <intent name>
+# privileged intent is not enabled, so these features are unavailable: ...".
+PATTERN = "privileged intent is not enabled"
+
+
+def read_console_logs(instance: str, logs_dir: Optional[Path]) -> dict[str, str]:
+    """Read the instance's log files, keyed by name; missing ones are skipped."""
+    base = logs_dir or (DEFAULT_LOGS_DIR / instance / "core" / "logs")
+    logs = {}
+    for name in LOG_NAMES:
+        path = base / name
+        try:
+            logs[name] = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+    return logs
+
+
+def read_journal(unit: str, since: str) -> Optional[str]:
+    """Read the unit's journal since `since`; None if journalctl cannot be run."""
+    try:
+        done = subprocess.run(
+            ["journalctl", "-u", unit, "--since", since, "--no-pager"],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if done.returncode != 0:
+        return None
+    return done.stdout
+
+
+def main(argv: List[str]) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument(
+        "--instance",
+        default=DEFAULT_INSTANCE,
+        help=f"console instance to read (default: {DEFAULT_INSTANCE})",
+    )
+    parser.add_argument(
+        "--logs-dir",
+        type=Path,
+        default=None,
+        help="the instance's core/logs directory (default: Red's per-user layout)",
+    )
+    parser.add_argument(
+        "--journal-unit",
+        default=None,
+        help="read the journal of this systemd unit instead of console log files",
+    )
+    parser.add_argument(
+        "--since",
+        default="-1 day",
+        help="journalctl --since value for --journal-unit (default: '-1 day')",
+    )
+    args = parser.parse_args(argv)
+
+    if args.journal_unit:
+        text = read_journal(args.journal_unit, args.since)
+        if text is None:
+            print(f"check_intents: cannot read the journal for {args.journal_unit}")
+            return 2
+        sources = {args.journal_unit: text}
+        where = f"journal {args.journal_unit} since {args.since}"
+    else:
+        sources = read_console_logs(args.instance, args.logs_dir)
+        if not sources:
+            print(f"check_intents: no logs for {args.instance}")
+            return 2
+        where = f"{args.instance}: {', '.join(sorted(sources))}"
+
+    hits = [
+        line.strip()
+        for text in sources.values()
+        for line in text.splitlines()
+        if PATTERN in line
+    ]
+    if not hits:
+        print(f"check_intents: {where}: no missing optional privileged intent")
+        return 0
+    print(f"check_intents: {where}: {len(hits)} privileged-intent warning(s)")
+    for line in hits:
+        print(f"  {line}")
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

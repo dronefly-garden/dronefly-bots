@@ -1,0 +1,11 @@
+# Audits the standby weekly (check-standby.service). Run it by hand as well
+# after any deployment that changes refs and as pre-flight in the release pass.
+[Unit]
+Description=Audit the standby host weekly
+
+[Timer]
+OnCalendar=weekly
+Persistent=true
+
+[Install]
+WantedBy=timers.target

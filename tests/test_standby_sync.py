@@ -20,6 +20,7 @@ from pathlib import Path
 import sqlite3
 import subprocess
 import sys
+import time
 
 import pytest
 
@@ -39,6 +40,7 @@ def load_script(name: str):
 publish_standby = load_script("publish_standby")
 apply_standby = load_script("apply_standby")
 check_standby = load_script("check_standby")
+check_intents = load_script("check_intents")
 
 
 def git(cwd: Path, *args: str) -> str:
@@ -404,3 +406,107 @@ def test_check_standby_matches_compares_with_the_manifest():
     assert audit.results[-1].status == check_standby.PASS
     audit.matches("repos", "y branch", "git branch", "other")
     assert audit.results[-1].status == check_standby.FAIL
+
+
+MINER_TIMER_CMD = "systemctl is-enabled dronefly-miner.timer || true"
+AUDIT_TIMER_CMD = "systemctl is-enabled check-standby.timer || true"
+TAXA_DB_CMD = f"stat -c '%Y' {check_standby.TAXA_DB} 2>/dev/null"
+
+
+def test_check_standby_audits_the_scheduled_jobs():
+    # The miner refresh and the standby audit are timers, and taxa.db must be
+    # fresh on both hosts (it only rebuilds when upstream publishes archives).
+    now = int(time.time())
+    answers = {
+        (False, MINER_TIMER_CMD): "enabled",
+        (True, MINER_TIMER_CMD): "enabled",
+        (False, AUDIT_TIMER_CMD): "enabled",
+        (False, TAXA_DB_CMD): str(now - 3 * 86400),
+        (True, TAXA_DB_CMD): str(now - 3 * 86400),
+    }
+    audit = check_standby.Audit("synrg@standby")
+    audit.sh = lambda cmd, remote=False, timeout=30: answers.get((remote, cmd))
+    check_standby.audit_jobs(audit)
+    assert [r.status for r in audit.results] == [check_standby.PASS] * 5
+    assert {r.name for r in audit.results} == {
+        "dronefly-miner.timer (primary)",
+        "dronefly-miner.timer (standby)",
+        "check-standby.timer (primary)",
+        "taxa.db age (primary)",
+        "taxa.db age (standby)",
+    }
+
+
+def test_check_standby_jobs_fail_on_missing_timers_and_stale_db():
+    now = int(time.time())
+    stale = str(now - (check_standby.MAX_TAXA_DB_AGE_DAYS + 1) * 86400)
+    answers = {
+        (False, MINER_TIMER_CMD): "disabled",
+        (True, MINER_TIMER_CMD): "enabled",
+        (False, AUDIT_TIMER_CMD): "disabled",
+        (False, TAXA_DB_CMD): stale,
+        (True, TAXA_DB_CMD): None,
+    }
+    audit = check_standby.Audit("synrg@standby")
+    audit.sh = lambda cmd, remote=False, timeout=30: answers.get((remote, cmd))
+    check_standby.audit_jobs(audit)
+    assert {r.name: r.status for r in audit.results} == {
+        "dronefly-miner.timer (primary)": check_standby.FAIL,
+        "dronefly-miner.timer (standby)": check_standby.PASS,
+        "check-standby.timer (primary)": check_standby.FAIL,
+        "taxa.db age (primary)": check_standby.FAIL,
+        "taxa.db age (standby)": check_standby.FAIL,
+    }
+
+
+def test_check_intents_clean_logs(tmp_path, capsys):
+    (tmp_path / "latest.log").write_text("[x] [INFO] red: started\n")
+    assert check_intents.main(["--logs-dir", str(tmp_path)]) == 0
+    assert "no missing optional privileged intent" in capsys.readouterr().out
+
+
+def test_check_intents_reports_the_warning(tmp_path, capsys):
+    warning = (
+        "[2027-01-02 02:00:00] [WARNING] red.dronefly.inatcog.intents: The bot's "
+        "Guild Members privileged intent is not enabled, so these features are "
+        "unavailable: lists.\n"
+    )
+    (tmp_path / "latest.log").write_text("[x] [INFO] red: started\n" + warning)
+    assert check_intents.main(["--logs-dir", str(tmp_path)]) == 1
+    out = capsys.readouterr().out
+    assert "1 privileged-intent warning(s)" in out
+    assert "Guild Members privileged intent is not enabled" in out
+
+
+def test_check_intents_without_logs_is_a_failure(tmp_path, capsys):
+    assert check_intents.main(["--logs-dir", str(tmp_path)]) == 2
+    assert "no logs for Apis" in capsys.readouterr().out
+
+
+def test_check_intents_reads_the_per_instance_layout(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(check_intents, "DEFAULT_LOGS_DIR", tmp_path)
+    logs = tmp_path / "Apis" / "core" / "logs"
+    logs.mkdir(parents=True)
+    (logs / "previous.log").write_text("... privileged intent is not enabled ...\n")
+    assert check_intents.main([]) == 1
+    assert "Apis: previous.log" in capsys.readouterr().out
+
+
+def test_check_intents_can_read_the_journal(monkeypatch, capsys):
+    class Done:
+        returncode = 0
+        stdout = "Jan 02 02:00:00 host redbot[1]: x privileged intent is not enabled\n"
+
+    calls = []
+
+    def fake_run(argv, **kwargs):
+        calls.append(argv)
+        return Done()
+
+    monkeypatch.setattr(check_intents.subprocess, "run", fake_run)
+    assert (
+        check_intents.main(["--journal-unit", "red@Dronefly", "--since", "-7 days"]) == 1
+    )
+    assert calls[0][:3] == ["journalctl", "-u", "red@Dronefly"]
+    assert "-7 days" in calls[0]
+    assert "journal red@Dronefly" in capsys.readouterr().out

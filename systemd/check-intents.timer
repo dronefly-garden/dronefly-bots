@@ -1,0 +1,12 @@
+# Checks the Apis logs daily for a missing optional privileged intent
+# (check-intents.service). The warning stays in latest.log for the life of the
+# instance, so a daily check sees it whichever day the intent was lost.
+[Unit]
+Description=Check the Apis log for a missing privileged intent daily
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+
+[Install]
+WantedBy=timers.target

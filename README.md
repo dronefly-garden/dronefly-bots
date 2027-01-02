@@ -75,6 +75,11 @@ bin/check_standby                       # read-only audit, non-zero on any gap
 bin/run_checklist checklists/failover.toml   # the runbook, if the primary is gone
 ```
 
+The scheduled host jobs are systemd timers from `systemd/` (`docs/hosts.md`,
+*Scheduled host jobs*): `dronefly-miner.timer` refreshes `taxa.db` daily on both hosts,
+`check-standby.timer` audits the standby weekly on the primary, and `check-intents.timer`
+(dev host, user unit) runs `bin/check_intents` daily against the Apis log.
+
 Shared team maintenance - the WireGuard overlay, one account and workspace per bot, the
 containerised primary, and team access - is a parked plan:
 [docs/team-operations.md](docs/team-operations.md).
@@ -137,6 +142,11 @@ ln -sf ~/work/dronefly-bots/bin/cuckoobee.sh ~/bin/cuckoobee.sh
 Because of the wrapper, the owner commands work with no shell: `,restart` brings the bot straight
 back (Red exits with 26 and the loop relaunches it, so a freshly pulled release is picked up), and
 `,shutdown` ends the loop for good (exit code 0), after which you start it again with the script.
+
+Their logs are Red's per-instance files, not the journal, so the optional-privileged-intent
+warning is checked from them: `bin/check_intents` (exit 0 clear, 1 warning, 2 no log) reads
+`~/.local/share/Red-DiscordBot/data/<Instance>/core/logs/{latest,previous}.log`, and
+`check-intents.timer` runs it daily (docs/hosts.md, *Scheduled host jobs*).
 
 They log to Red's own per-instance files, **not the journal**, so the checklists read
 `~/.local/share/Red-DiscordBot/data/<Instance>/core/logs/latest.log` (this run only; Red rotates

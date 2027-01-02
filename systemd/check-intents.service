@@ -1,0 +1,16 @@
+# User unit for the Apis owner (synrg on the dev host): check the Apis instance
+# log for a missing optional privileged intent (bin/check_intents). Apis is a
+# console instance run from bin/apis.sh, so its logs are Red's per-instance
+# files rather than the journal. Install as that user: symlink into
+# ~/.config/systemd/user/ and enable check-intents.timer; enable lingering if it
+# should keep running while logged out:
+#   loginctl enable-linger synrg
+# A future instance run under red@.service is checked with
+#   bin/check_intents --journal-unit red@<Bot>
+# (dronefly-bots/docs/hosts.md, "Scheduled host jobs").
+[Unit]
+Description=Check the Apis log for a missing optional privileged intent
+
+[Service]
+Type=oneshot
+ExecStart=/home/synrg/work/dronefly-bots/bin/check_intents

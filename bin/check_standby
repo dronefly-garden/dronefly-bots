@@ -24,6 +24,10 @@ Checks:
 - **data** - a data directory per bot, so a restore has a home.
 - **backups** - the newest tarball per bot is recent enough to be worth restoring.
 - **disk** - enough free space for the restore plus a rebuild.
+- **jobs** - the scheduled host jobs are in place: `dronefly-miner.timer` enabled on
+  both hosts, `check-standby.timer` enabled on the primary, and `taxa.db` no older
+  than `MAX_TAXA_DB_AGE_DAYS` (the miner runs daily but only rebuilds when upstream
+  publishes newer archives, on roughly a weekly / 28-day cadence).
 
 Nothing is written on either host, and no file content is read beyond version strings.
 """
@@ -68,6 +72,13 @@ MANIFEST_NAME = "deployed.json"
 MAX_BUNDLE_AGE_HOURS = 2
 MAX_BACKUP_AGE_HOURS = 48
 MIN_FREE_GIB = 20
+TAXA_DB = f"{RUN_DIR}/.local/share/dronefly-miner/taxa.db"
+# Upstream DWC-A archives are published on a ~7-day (observations) and ~28-day
+# (taxonomy) cadence and the miner only rebuilds when they change, so allow the
+# slowest cadence plus a week's slack before calling taxa.db stale.
+MAX_TAXA_DB_AGE_DAYS = 35
+MINER_TIMER = "dronefly-miner.timer"
+STANDBY_AUDIT_TIMER = "check-standby.timer"
 
 PASS, FAIL, INFO = "PASS", "FAIL", "INFO"
 
@@ -143,6 +154,63 @@ class Audit:
             self.add(group, name, PASS, remote.splitlines()[0][:100])
         else:
             self.add(group, name, FAIL, remote.splitlines()[0][:100] or detail)
+
+    def _assert(
+        self,
+        host: str,
+        group: str,
+        name: str,
+        cmd: str,
+        ok: Callable[[str], bool],
+        detail: str = "",
+    ) -> None:
+        """Assert something about one host (``primary`` or ``standby``)."""
+        out = self.sh(cmd, remote=host == "standby")
+        label = f"{name} ({host})"
+        if out is None:
+            self.add(group, label, FAIL, detail or f"command failed on {host}")
+        elif ok(out):
+            self.add(group, label, PASS, out.splitlines()[0][:100])
+        else:
+            self.add(group, label, FAIL, out.splitlines()[0][:100] or detail)
+
+    def local(
+        self, group: str, name: str, cmd: str, ok: Callable[[str], bool], detail: str = ""
+    ) -> None:
+        """Assert something about the primary only."""
+        self._assert("primary", group, name, cmd, ok, detail)
+
+    def both(
+        self, group: str, name: str, cmd: str, ok: Callable[[str], bool], detail: str = ""
+    ) -> None:
+        """Assert the same predicate holds on both hosts."""
+        self._assert("primary", group, name, cmd, ok, detail)
+        self._assert("standby", group, name, cmd, ok, detail)
+
+    def recent(
+        self,
+        group: str,
+        name: str,
+        cmd: str,
+        max_age_days: float,
+        detail: str = "",
+    ) -> None:
+        """Compare a file's mtime age on both hosts against a threshold."""
+        for host, remote in (("primary", False), ("standby", True)):
+            out = self.sh(cmd, remote=remote)
+            try:
+                stamp = float((out or "").split()[0])
+            except (IndexError, ValueError):
+                self.add(group, f"{name} ({host})", FAIL, detail or "missing")
+                continue
+            age_days = (time.time() - stamp) / 86400
+            status = PASS if age_days <= max_age_days else FAIL
+            hint = (
+                ""
+                if status == PASS
+                else f" - check {MINER_TIMER} or run `dronefly-miner build`"
+            )
+            self.add(group, f"{name} ({host})", status, f"{age_days:.1f} days old{hint}")
 
     def matches(
         self,
@@ -362,6 +430,31 @@ def audit_disk(a: Audit) -> None:
     )
 
 
+def audit_jobs(a: Audit) -> None:
+    """The scheduled host jobs: the miner refresh, the standby audit, taxa.db age."""
+    a.both(
+        "jobs",
+        MINER_TIMER,
+        f"systemctl is-enabled {MINER_TIMER} || true",
+        lambda out: out.strip() in ("enabled", "static"),
+        f"not enabled: the daily taxa.db refresh is not scheduled ({MINER_TIMER})",
+    )
+    a.local(
+        "jobs",
+        STANDBY_AUDIT_TIMER,
+        f"systemctl is-enabled {STANDBY_AUDIT_TIMER} || true",
+        lambda out: out.strip() in ("enabled", "static"),
+        f"not enabled: the weekly standby audit is not scheduled ({STANDBY_AUDIT_TIMER})",
+    )
+    a.recent(
+        "jobs",
+        "taxa.db age",
+        f"stat -c '%Y' {TAXA_DB} 2>/dev/null",
+        MAX_TAXA_DB_AGE_DAYS,
+        "missing: taxa.db (a failover would need a rebuild first)",
+    )
+
+
 def main(argv: List[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--remote", default=DEFAULT_REMOTE, help="standby host to audit")
@@ -377,7 +470,14 @@ def main(argv: List[str]) -> int:
         return 2
     manifest = audit_bundle(audit)
     audit_repos(audit, manifest)
-    for check in (audit_env, audit_service, audit_data, audit_backups, audit_disk):
+    for check in (
+        audit_env,
+        audit_service,
+        audit_data,
+        audit_backups,
+        audit_disk,
+        audit_jobs,
+    ):
         check(audit)
 
     print(f"standby audit: {args.remote}   (primary: {hostname.stdout.strip()})")

@@ -40,8 +40,8 @@ expect = "Two WARNING lines from red.dronefly.inatcog.intents, one for Guild Mem
 
 [[preflight]]
 title = "Apis is really running with them"
-command = "shell: grep -c 'privileged intent' ~/.local/share/Red-DiscordBot/data/Apis/core/logs/latest.log"
-expect = "0 - no warnings (latest.log is this run only: `a.restart`, or start Apis with `bin/apis.sh` if it is down). If Apis warns too it has lost the intents (e.g. it reached 10,000 users, the review threshold), which is an instance problem to fix, not a release result - section 3 cannot prove anything until then."
+command = "shell: bin/check_intents"
+expect = "0 - `no missing optional privileged intent`. It reads Apis's latest.log and previous.log (latest.log is this run only: `a.restart`, or start Apis with `bin/apis.sh` if it is down); `check-intents.timer` runs it daily (docs/hosts.md, *Scheduled host jobs*). If Apis warns too it has lost the intents (e.g. it reached 10,000 users, the review threshold), which is an instance problem to fix, not a release result - section 3 cannot prove anything until then. (The manual equivalent is `grep -c 'privileged intent' ~/.local/share/Red-DiscordBot/data/Apis/core/logs/latest.log`, which also prints 0.)"
 
 [[preflight]]
 title = "Pick a throwaway channel in a guild CuckooBee is in"

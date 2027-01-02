@@ -25,9 +25,10 @@ Checks:
 - **backups** - the newest tarball per bot is recent enough to be worth restoring.
 - **disk** - enough free space for the restore plus a rebuild.
 - **jobs** - the scheduled host jobs are in place: `dronefly-miner.timer` enabled on
-  both hosts, `check-standby.timer` enabled on the primary, and `taxa.db` no older
-  than `MAX_TAXA_DB_AGE_DAYS` (the miner runs daily but only rebuilds when upstream
-  publishes newer archives, on roughly a weekly / 28-day cadence).
+  both hosts, `check-standby.timer` and `backup-redbot.timer` enabled on the primary,
+  and `taxa.db` no older than `MAX_TAXA_DB_AGE_DAYS` (the miner runs daily but only
+  rebuilds when upstream publishes newer archives, on roughly a weekly / 28-day
+  cadence).
 
 Nothing is written on either host, and no file content is read beyond version strings.
 """
@@ -79,6 +80,7 @@ TAXA_DB = f"{RUN_DIR}/.local/share/dronefly-miner/taxa.db"
 MAX_TAXA_DB_AGE_DAYS = 35
 MINER_TIMER = "dronefly-miner.timer"
 STANDBY_AUDIT_TIMER = "check-standby.timer"
+BACKUP_TIMER = "backup-redbot.timer"
 
 PASS, FAIL, INFO = "PASS", "FAIL", "INFO"
 
@@ -445,6 +447,13 @@ def audit_jobs(a: Audit) -> None:
         f"systemctl is-enabled {STANDBY_AUDIT_TIMER} || true",
         lambda out: out.strip() in ("enabled", "static"),
         f"not enabled: the weekly standby audit is not scheduled ({STANDBY_AUDIT_TIMER})",
+    )
+    a.local(
+        "jobs",
+        BACKUP_TIMER,
+        f"systemctl is-enabled {BACKUP_TIMER} || true",
+        lambda out: out.strip() in ("enabled", "static"),
+        f"not enabled: the daily backup is not scheduled ({BACKUP_TIMER})",
     )
     a.recent(
         "jobs",

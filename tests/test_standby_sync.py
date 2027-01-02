@@ -410,28 +410,32 @@ def test_check_standby_matches_compares_with_the_manifest():
 
 MINER_TIMER_CMD = "systemctl is-enabled dronefly-miner.timer || true"
 AUDIT_TIMER_CMD = "systemctl is-enabled check-standby.timer || true"
+BACKUP_TIMER_CMD = "systemctl is-enabled backup-redbot.timer || true"
 TAXA_DB_CMD = f"stat -c '%Y' {check_standby.TAXA_DB} 2>/dev/null"
 
 
 def test_check_standby_audits_the_scheduled_jobs():
-    # The miner refresh and the standby audit are timers, and taxa.db must be
-    # fresh on both hosts (it only rebuilds when upstream publishes archives).
+    # The miner refresh, the standby audit and the backup are timers, and
+    # taxa.db must be fresh on both hosts (it only rebuilds when upstream
+    # publishes archives).
     now = int(time.time())
     answers = {
         (False, MINER_TIMER_CMD): "enabled",
         (True, MINER_TIMER_CMD): "enabled",
         (False, AUDIT_TIMER_CMD): "enabled",
+        (False, BACKUP_TIMER_CMD): "enabled",
         (False, TAXA_DB_CMD): str(now - 3 * 86400),
         (True, TAXA_DB_CMD): str(now - 3 * 86400),
     }
     audit = check_standby.Audit("synrg@standby")
     audit.sh = lambda cmd, remote=False, timeout=30: answers.get((remote, cmd))
     check_standby.audit_jobs(audit)
-    assert [r.status for r in audit.results] == [check_standby.PASS] * 5
+    assert [r.status for r in audit.results] == [check_standby.PASS] * 6
     assert {r.name for r in audit.results} == {
         "dronefly-miner.timer (primary)",
         "dronefly-miner.timer (standby)",
         "check-standby.timer (primary)",
+        "backup-redbot.timer (primary)",
         "taxa.db age (primary)",
         "taxa.db age (standby)",
     }
@@ -444,6 +448,7 @@ def test_check_standby_jobs_fail_on_missing_timers_and_stale_db():
         (False, MINER_TIMER_CMD): "disabled",
         (True, MINER_TIMER_CMD): "enabled",
         (False, AUDIT_TIMER_CMD): "disabled",
+        (False, BACKUP_TIMER_CMD): "disabled",
         (False, TAXA_DB_CMD): stale,
         (True, TAXA_DB_CMD): None,
     }
@@ -454,6 +459,7 @@ def test_check_standby_jobs_fail_on_missing_timers_and_stale_db():
         "dronefly-miner.timer (primary)": check_standby.FAIL,
         "dronefly-miner.timer (standby)": check_standby.PASS,
         "check-standby.timer (primary)": check_standby.FAIL,
+        "backup-redbot.timer (primary)": check_standby.FAIL,
         "taxa.db age (primary)": check_standby.FAIL,
         "taxa.db age (standby)": check_standby.FAIL,
     }

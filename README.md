@@ -63,7 +63,8 @@ Two hosts, and only one of them runs bots:
 
 - **primary** - `bgpc` (Halifax). Runs all four instances from
   `/home/redbot/dronefly-monorepo` under `red@.service`, publishes daily backups to
-  `hope.edennet` and the standby, and its `standby-publish.timer` runs `bin/publish_standby`
+  `hope.edennet` and the standby (`backup-redbot.timer` -> `bin/backup_redbot`, 04:00),
+  and its `standby-publish.timer` runs `bin/publish_standby`
   every 10 minutes: the refs manifest plus each bot's checkpointed `workspace.db` go to
   `~/standby-sync` and are rsynced to the standby.
 - **standby** - `atutuwej.wrweo.ca`. Cold: receives the tarballs and the bundle, runs
@@ -77,8 +78,9 @@ bin/run_checklist checklists/failover.toml   # the runbook, if the primary is go
 
 The scheduled host jobs are systemd timers from `systemd/` (`docs/hosts.md`,
 *Scheduled host jobs*): `dronefly-miner.timer` refreshes `taxa.db` daily on both hosts,
-`check-standby.timer` audits the standby weekly on the primary, and `check-intents.timer`
-(dev host, user unit) runs `bin/check_intents` daily against the Apis log.
+`check-standby.timer` audits the standby weekly on the primary, `backup-redbot.timer` runs
+the 04:00 backup there, and `check-intents.timer` (dev host, user unit) runs
+`bin/check_intents` daily against the Apis log. No crontab entries remain on the bot hosts.
 
 Shared team maintenance - the WireGuard overlay, one account and workspace per bot, the
 containerised primary, and team access - is a parked plan:
@@ -86,7 +88,8 @@ containerised primary, and team access - is a parked plan:
 
 On `bgpc`, `~/bin/backup_redbot` and `~/bin/restore_redbot` are **symlinks into this
 checkout** (`~/dronefly-bots/bin/`), so `git -C ~/dronefly-bots pull` is the whole
-deployment for them; `~/bin/publish_standby` on `bgpc` and `~/bin/apply_standby` on the
+deployment for them (the systemd units call the checkout scripts directly; the symlinks
+are for manual runs); `~/bin/publish_standby` on `bgpc` and `~/bin/apply_standby` on the
 standby are installed the same way, and their systemd user units are symlinked from
 `systemd/` (`docs/hosts.md`, *The standby sync bundle*). Do not copy them into `~/bin` by
 hand: that is how the installed backup script silently drifted ahead of the repo in

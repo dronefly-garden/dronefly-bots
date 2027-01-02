@@ -155,15 +155,15 @@ come back and take over by accident.
 [[section.step]]
 id = "publish.backups"
 title = "Backups run here now, and not onto this host"
-command = "shell: install -m 755 ~/dronefly-bots/bin/backup_redbot ~/bin/backup_redbot && grep -n rsync ~/bin/backup_redbot"
-expect = "The installed script is the repo's (absolute $HOME/backups/redbot paths). It rsyncs to `hope.edennet` and to `atutuwej.wrweo.ca` - i.e. to itself - so drop that second line or repoint it at the old primary once it is back; otherwise the local mirror is a no-op."
+command = "shell: grep -n rsync ~/dronefly-bots/bin/backup_redbot"
+expect = "It rsyncs to `hope.edennet` and to `atutuwej.wrweo.ca` - i.e. to itself - so drop that second line or repoint it at the old primary once it is back; otherwise the local mirror is a no-op. The daily run is the `backup-redbot.timer` system unit (next step), which calls this script from the checkout, so no `~/bin` copy is needed."
 why_manual = "Choosing where the surviving copy of the data lives is a decision, not a default."
 
 [[section.step]]
 id = "publish.cron"
-title = "The backup and the miner timer are scheduled on this host"
-command = "shell: crontab -l | grep -F backup_redbot && systemctl is-enabled dronefly-miner.timer"
-expect = "The 04:00 backup entry exists (copy the primary's crontab line; log rotation likewise if it has one) and `dronefly-miner.timer` reports `enabled` - the daily taxa.db refresh and the weekly standby audit are systemd timers now, not crontab entries (docs/hosts.md, *Scheduled host jobs*; enable it with `sudo systemctl enable --now dronefly-miner.timer` if it is not)."
+title = "The scheduled timers are enabled on this host"
+command = "shell: systemctl is-enabled backup-redbot.timer dronefly-miner.timer"
+expect = "Both report `enabled` (`sudo systemctl enable --now <unit>` what is not). The scheduled jobs are systemd units now - `backup-redbot.timer` (04:00 backup) and `dronefly-miner.timer` (01:00 taxa.db refresh) - so there are no crontab lines to copy; confirm `crontab -l` has no backup or miner entries left (docs/hosts.md, *Scheduled host jobs*)."
 
 [[section.step]]
 id = "publish.rest"

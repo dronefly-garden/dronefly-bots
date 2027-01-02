@@ -1,0 +1,20 @@
+# System unit for redbot on the primary (and on the standby once it is promoted):
+# back up every Red instance and publish the set to the two mirrors
+# (bin/backup_redbot). Replaces the 04:00 crontab entry; output goes to the
+# journal. It runs the script from the checkout, so nothing needs copying into
+# ~/bin for the timer.
+# Install: copy next to red@.service in /etc/systemd/system, then
+#   systemctl daemon-reload && systemctl enable --now backup-redbot.timer
+# (docs/hosts.md, "Scheduled host jobs").
+[Unit]
+Description=Back up every Red instance and publish the set (bin/backup_redbot)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=redbot
+Group=redbot
+Nice=10
+ExecStart=/home/redbot/dronefly-bots/bin/backup_redbot
+TimeoutStartSec=2h

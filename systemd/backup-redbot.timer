@@ -1,0 +1,11 @@
+# Backs up every Red instance daily at 04:00 local time (backup-redbot.service).
+# A missed tick runs once after the next boot (Persistent=true).
+[Unit]
+Description=Back up every Red instance daily
+
+[Timer]
+OnCalendar=*-*-* 04:00:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

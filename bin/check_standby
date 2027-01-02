@@ -28,9 +28,11 @@ Checks:
   `taxa-push.timer` enabled on the primary, `dronefly-miner.timer` *not* enabled on the
   standby (it stores `taxa.db`, it does not build it), `check-standby.timer` and
   `backup-redbot.timer` enabled on the primary, and `taxa.db` no older than
-  `MAX_TAXA_DB_AGE_DAYS` and the same file on both hosts (the primary pushes it with
+  `MAX_TAXA_DB_AGE_DAYS`, the same file on both hosts (the primary pushes it with
   `bin/push_taxa_db`; the miner runs daily but only rebuilds when upstream publishes
-  newer archives, on roughly a weekly / 28-day cadence).
+  newer archives, on roughly a weekly / 28-day cadence) and matching every per-instance
+  `taxa-<Instance>.db` copy on each host (`bin/refresh_taxa_db_copies`; an instance opens
+  its copy when one exists, so a stale copy is a bot on an older build).
 
 Nothing is written on either host, and no file content is read beyond version strings.
 """
@@ -82,7 +84,17 @@ PUBLISH_HINT = (
 )
 MAX_BACKUP_AGE_HOURS = 48
 MIN_FREE_GIB = 20
-TAXA_DB = f"{RUN_DIR}/.local/share/dronefly-miner/taxa.db"
+TAXA_DIR = f"{RUN_DIR}/.local/share/dronefly-miner"
+TAXA_DB = f"{TAXA_DIR}/taxa.db"
+# Each instance opens taxa-<Instance>.db when it exists (`inatcog/inatcog.py`), so a copy
+# that is not the master is a bot still on an older build: it does not fall back. The
+# recorded `taxa.db age`/sha256 checks cover the master; this prints any copy that differs.
+STALE_COPIES_CMD = (
+    f"cd {TAXA_DIR} 2>/dev/null || exit 0; "
+    "m=$(sha256sum taxa.db 2>/dev/null | cut -c1-12); "
+    'for f in taxa-*.db; do case "$f" in *.tmp*) continue ;; esac; '
+    '[ "$(sha256sum "$f" | cut -c1-12)" = "$m" ] || echo "$f"; done'
+)
 # Upstream DWC-A archives are published on a ~7-day (observations) and ~28-day
 # (taxonomy) cadence and the miner only rebuilds when they change, so allow the
 # slowest cadence plus a week's slack before calling taxa.db stale.
@@ -93,6 +105,12 @@ STANDBY_AUDIT_TIMER = "check-standby.timer"
 BACKUP_TIMER = "backup-redbot.timer"
 
 PASS, FAIL, INFO = "PASS", "FAIL", "INFO"
+
+
+def _first_line(text: str) -> str:
+    """A command's first output line, for a check's detail ('' when it printed nothing)."""
+    lines = text.splitlines()
+    return lines[0][:100] if lines else ""
 
 
 @dataclass
@@ -163,9 +181,9 @@ class Audit:
         if remote is None:
             self.add(group, name, FAIL, detail or "command failed on standby")
         elif ok(remote):
-            self.add(group, name, PASS, remote.splitlines()[0][:100])
+            self.add(group, name, PASS, _first_line(remote))
         else:
-            self.add(group, name, FAIL, remote.splitlines()[0][:100] or detail)
+            self.add(group, name, FAIL, _first_line(remote) or detail)
 
     def _assert(
         self,
@@ -182,9 +200,9 @@ class Audit:
         if out is None:
             self.add(group, label, FAIL, detail or f"command failed on {host}")
         elif ok(out):
-            self.add(group, label, PASS, out.splitlines()[0][:100])
+            self.add(group, label, PASS, _first_line(out))
         else:
-            self.add(group, label, FAIL, out.splitlines()[0][:100] or detail)
+            self.add(group, label, FAIL, _first_line(out) or detail)
 
     def local(
         self, group: str, name: str, cmd: str, ok: Callable[[str], bool], detail: str = ""
@@ -499,6 +517,14 @@ def audit_jobs(a: Audit) -> None:
         "jobs",
         "taxa.db sha256",
         f"sha256sum {TAXA_DB} 2>/dev/null | cut -d' ' -f1 | cut -c1-12",
+    )
+    a.both(
+        "jobs",
+        "taxa.db copies match the master",
+        STALE_COPIES_CMD,
+        lambda out: out.strip() == "",
+        "stale copy: inatcog opens taxa-<Instance>.db when it exists "
+        "(run bin/refresh_taxa_db_copies)",
     )
 
 

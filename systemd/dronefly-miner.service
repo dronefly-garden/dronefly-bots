@@ -1,8 +1,10 @@
-# System unit for redbot on the primary and the standby: refresh the shared
-# taxa.db from iNaturalist's DWC-A archives (dronefly-miner build). Replaces the
-# hand-written crontab entry (`~/bin/dronefly-miner.sh`) and its build.log;
-# output goes to the journal. Downloads only happen when upstream publishes
-# newer archives, so most runs exit without work.
+# System unit for redbot on the primary: refresh the shared taxa.db from
+# iNaturalist's DWC-A archives (dronefly-miner build), then refresh each bot
+# instance's taxa-<Instance>.db copy from it so running bots cut over without a
+# restart (inatcog reloads a copy when its mtime changes). Replaces the
+# hand-written crontab entry (`~/bin/dronefly-miner.sh`, which ran the same copy
+# loop) and its build.log; output goes to the journal. Downloads only happen
+# when upstream publishes newer archives, so most runs exit without work.
 # Install: copy next to red@.service in /etc/systemd/system, then
 #   systemctl daemon-reload && systemctl enable --now dronefly-miner.timer
 # (docs/hosts.md, "Scheduled host jobs").
@@ -17,4 +19,5 @@ User=redbot
 Group=redbot
 Nice=19
 ExecStart=/home/redbot/.local/bin/uv run --directory /home/redbot/dronefly-monorepo dronefly-miner build
+ExecStartPost=/home/redbot/dronefly-bots/bin/refresh_taxa_db_copies
 TimeoutStartSec=3h

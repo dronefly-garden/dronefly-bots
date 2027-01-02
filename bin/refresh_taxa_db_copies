@@ -1,0 +1,129 @@
+#!/usr/bin/env python3
+"""Refresh the per-instance taxa-<Instance>.db copies from the built master taxa.db.
+
+`inatcog` gives each bot instance its own copy of the taxon database
+(`inatcog/inatcog.py`: `taxa-<Instance>.db` beside `taxa.db`, falling back to the master
+only when no copy exists - so a stale copy *wins* over a fresh master) and reloads it
+when the copy's mtime changes (`TaxonAutocompleteManager.get_autocompleter`). That is the
+seamless cutover: the miner replaces the master, this refreshes each instance's copy from
+it, and the running bot's next autocomplete reopens the updated file. It is also why the
+master can be replaced at all - the bots read their copies, not it.
+
+Run as `redbot`:
+
+- on the primary, from `ExecStartPost=` of `dronefly-miner.service`, so every build that
+  changes the master refreshes the copies (the crontab wrapper this replaced, `scripts/
+  dronefly-miner.sh`, did the same copy loop);
+- on the standby, over ssh from the primary's `bin/push_taxa_db`, after the master has
+  been pushed: the standby's copies must move too, or a failover starts on them.
+
+A copy is refreshed only when the master is newer (mtime), so a run after a build that
+found nothing new to do is a no-op. The copy is byte-for-byte the master, written beside
+it and renamed into place, so a bot holding the old copy keeps a whole file and the new
+one is complete; any -wal/-shm left by the replaced copy are removed.
+
+Options:
+  --dry-run   print what would be refreshed, and change nothing
+  --force     refresh every copy, whether or not the master is newer
+
+Overrides: TAXA_DIR.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+from pathlib import Path
+import shutil
+import sqlite3
+import sys
+
+TAXA_DIR = Path.home() / ".local" / "share" / "dronefly-miner"
+MASTER = "taxa.db"
+COPY_PATTERN = "taxa-*.db"
+
+
+def say(text: str) -> None:
+    print(text)
+
+
+def instance_copies(directory: Path) -> list[Path]:
+    """Every per-instance copy beside the master, skipping staging leftovers."""
+    return sorted(
+        path
+        for path in directory.glob(COPY_PATTERN)
+        if path.name != MASTER and not path.name.endswith((".tmp", ".building"))
+    )
+
+
+def checkpoint(master: Path) -> None:
+    """Fold WAL content into the master so a byte copy of it is complete."""
+    wal = master.with_name(master.name + "-wal")
+    if not wal.exists() or wal.stat().st_size == 0:
+        return
+    conn = sqlite3.connect(str(master), timeout=30)
+    try:
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+    except sqlite3.Error as exc:
+        say(f"note      : checkpoint of {master}: {exc}")
+    finally:
+        conn.close()
+
+
+def refresh(master: Path, copy: Path) -> None:
+    """Replace a copy with the master's bytes, atomically, pruning old sidecars."""
+    tmp = copy.with_name(copy.name + ".tmp")
+    try:
+        shutil.copyfile(master, tmp)
+        os.replace(tmp, copy)
+    finally:
+        tmp.unlink(missing_ok=True)
+    for suffix in ("-wal", "-shm"):
+        copy.with_name(copy.name + suffix).unlink(missing_ok=True)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--dry-run", action="store_true", help="change nothing")
+    parser.add_argument(
+        "--force", action="store_true", help="refresh copies that are already current"
+    )
+    args = parser.parse_args(argv)
+
+    directory = Path(os.environ.get("TAXA_DIR", TAXA_DIR))
+    master = directory / MASTER
+    if not master.is_file():
+        say(f"failed    : no master database at {master}")
+        return 1
+
+    targets = instance_copies(directory)
+    if not targets:
+        say(f"no copies : nothing matching {COPY_PATTERN} in {directory}")
+        return 0
+
+    master_mtime = master.stat().st_mtime
+    stale = [
+        copy for copy in targets if args.force or master_mtime > copy.stat().st_mtime
+    ]
+    if not stale:
+        say(f"current   : all {len(targets)} copies of {master.name} are up to date")
+        return 0
+    if args.dry_run:
+        for copy in stale:
+            say(f"to refresh: {copy.name}")
+        say("(dry run: nothing written)")
+        return 0
+
+    checkpoint(master)
+    for copy in stale:
+        try:
+            refresh(master, copy)
+        except OSError as exc:
+            say(f"failed    : {copy.name}: {exc}")
+            return 1
+        say(f"refreshed : {copy.name}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

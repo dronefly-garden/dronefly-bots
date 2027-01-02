@@ -21,11 +21,14 @@ already use, because the standby cannot reach the primary.
 - The standby's `taxa.db` is replaced atomically: rsync writes its temporary file in the
   destination directory and renames it into place when the transfer completes, so a bot
   reading it never sees a partial database.
-- Nothing else is needed there: the archives, the extracted taxonomy CSVs and
-  `taxon_aggregates.parquet` are build-time inputs only, and the counts the parquet feeds
-  are baked into the database's search rows by `load_fts_taxa`. Any -wal/-shm sidecars
-  left by an older WAL-mode copy are removed after the push, so the standby keeps exactly
-  one file.
+- The standby's per-instance copies (`taxa-<Instance>.db`) are then refreshed from the
+  pushed master by `bin/refresh_taxa_db_copies` over ssh - the same script the primary
+  runs after a build. They have to move: `inatcog` opens an instance's own copy when one
+  exists, so a copy left at an older build would win over the fresh master at failover.
+- Any -wal/-shm sidecars left by an older WAL-mode copy are removed after the push.
+- The archives, the extracted taxonomy CSVs and `taxon_aggregates.parquet` are build-time
+  inputs only, and the counts the parquet feeds are baked into the database's search rows
+  by `load_fts_taxa` - none of them is needed on the standby.
 
 Options:
   --dry-run     print what would be pushed, and change nothing
@@ -86,6 +89,41 @@ def remote_sha256(dest: str) -> str | None:
     if done.returncode != 0:
         return None
     return done.stdout.strip() or None
+
+
+def refresh_remote_copies(dest: str) -> bool:
+    """Refresh the standby's taxa-<Instance>.db copies from the pushed master.
+
+    Each instance opens its own copy when one exists (`inatcog/inatcog.py`), so a copy
+    left at an older build would win over the fresh master on a failover. The same
+    script the primary runs after a build does it there.
+    """
+    host, _, _path = dest.partition(":")
+    try:
+        done = subprocess.run(
+            [
+                "ssh",
+                "-o",
+                "BatchMode=yes",
+                "-o",
+                "ConnectTimeout=10",
+                host,
+                "/home/redbot/dronefly-bots/bin/refresh_taxa_db_copies",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=600,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        say(f"failed    : refreshing the standby's instance copies: {exc}")
+        return False
+    if done.returncode != 0:
+        detail = done.stderr.strip() or done.stdout.strip()
+        say(f"failed    : refreshing the standby's instance copies: {detail}")
+        return False
+    for line in done.stdout.strip().splitlines():
+        say(f"standby   : {line}")
+    return True
 
 
 def remove_remote_sidecars(dest: str) -> None:
@@ -208,6 +246,8 @@ def main(argv: list[str] | None = None) -> int:
         say(f"failed    : rsync to {dest}: {done.stderr.strip()}")
         return 1
     remove_remote_sidecars(dest)
+    if not refresh_remote_copies(dest):
+        return 1
     say(f"pushed    : {dest} ({snap_sha[:12]})")
     return 0
 

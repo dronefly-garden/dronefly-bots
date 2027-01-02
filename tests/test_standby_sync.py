@@ -43,6 +43,7 @@ apply_standby = load_script("apply_standby")
 check_standby = load_script("check_standby")
 check_intents = load_script("check_intents")
 push_taxa_db = load_script("push_taxa_db")
+refresh_taxa_db_copies = load_script("refresh_taxa_db_copies")
 
 
 def git(cwd: Path, *args: str) -> str:
@@ -370,6 +371,16 @@ def test_rsync_command_is_the_backup_channels(tmp_path):
     assert cmd[6] == "atutuwej.wrweo.ca:standby-sync/"
 
 
+def ok_run(calls: list[list[str]]):
+    """A stand-in for subprocess.run that records the command and succeeds."""
+
+    def run(cmd, **kwargs):
+        calls.append(cmd)
+        return SimpleNamespace(returncode=0, stderr="", stdout="")
+
+    return run
+
+
 def make_taxa_db(path: Path, rows: int = 200) -> None:
     """A small stand-in for the built taxa.db: WAL mode, as the miner leaves it."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -425,11 +436,7 @@ def test_push_taxa_db_skips_when_the_standby_is_in_step(tmp_path, monkeypatch, c
     monkeypatch.setenv("TAXA_DB", str(source))
     monkeypatch.setattr(push_taxa_db, "remote_sha256", lambda dest: in_step)
     calls: list[list[str]] = []
-    monkeypatch.setattr(
-        push_taxa_db.subprocess,
-        "run",
-        lambda cmd, **kwargs: calls.append(cmd) or SimpleNamespace(returncode=0, stderr=""),
-    )
+    monkeypatch.setattr(push_taxa_db.subprocess, "run", ok_run(calls))
 
     assert push_taxa_db.main([]) == 0
     assert "in step" in capsys.readouterr().out
@@ -443,14 +450,10 @@ def test_push_taxa_db_pushes_a_rebuilt_database(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("TAXA_DB", str(source))
     monkeypatch.setattr(push_taxa_db, "remote_sha256", lambda dest: "0" * 64)
     calls: list[list[str]] = []
-    monkeypatch.setattr(
-        push_taxa_db.subprocess,
-        "run",
-        lambda cmd, **kwargs: calls.append(cmd) or SimpleNamespace(returncode=0, stderr=""),
-    )
+    monkeypatch.setattr(push_taxa_db.subprocess, "run", ok_run(calls))
 
     assert push_taxa_db.main([]) == 0
-    assert len(calls) == 2
+    assert len(calls) == 3
     cmd = calls[0]
     assert cmd[:4] == ["rsync", "-a", "-e", "ssh -o BatchMode=yes"]
     assert cmd[4].endswith("taxa.db.push")
@@ -459,6 +462,10 @@ def test_push_taxa_db_pushes_a_rebuilt_database(tmp_path, monkeypatch, capsys):
     cleanup = calls[1]
     assert cleanup[0] == "ssh"
     assert cleanup[-1].endswith("taxa.db-wal .local/share/dronefly-miner/taxa.db-shm")
+    # And the standby's per-instance copies are rebuilt from the pushed master.
+    refresh = calls[2]
+    assert refresh[0] == "ssh"
+    assert refresh[-1] == "/home/redbot/dronefly-bots/bin/refresh_taxa_db_copies"
     assert "pushed" in capsys.readouterr().out
     assert not (tmp_path / "taxa.db.push").exists()
 
@@ -515,6 +522,85 @@ def test_push_taxa_db_without_a_database_is_a_failure(tmp_path, monkeypatch, cap
     assert "no taxa.db" in capsys.readouterr().out
 
 
+def make_instance_copy(directory: Path, name: str, content: str, age: float) -> Path:
+    """A taxa-<Instance>.db beside the master, with an mtime `age` seconds off now."""
+    copy = directory / name
+    copy.write_bytes(content.encode())
+    stamp = time.time() + age
+    os.utime(copy, (stamp, stamp))
+    return copy
+
+
+def test_refresh_copies_only_when_the_master_is_newer(tmp_path, monkeypatch, capsys):
+    master = tmp_path / "taxa.db"
+    master.write_bytes(b"new build")
+    stale = make_instance_copy(tmp_path, "taxa-Dronefly.db", "old build", age=-60)
+    current = make_instance_copy(tmp_path, "taxa-SeedWasp.db", "same build", age=60)
+    monkeypatch.setenv("TAXA_DIR", str(tmp_path))
+
+    assert refresh_taxa_db_copies.main([]) == 0
+    out = capsys.readouterr().out
+    assert "refreshed : taxa-Dronefly.db" in out
+    assert "taxa-SeedWasp.db" not in out
+    assert stale.read_bytes() == master.read_bytes()
+    assert current.read_bytes() == b"same build"
+
+
+def test_refresh_copies_is_byte_identical_and_prunes_sidecars(tmp_path, monkeypatch):
+    master = tmp_path / "taxa.db"
+    master.write_bytes(b"new build")
+    copy = make_instance_copy(tmp_path, "taxa-dronefly.db", "old", age=-60)
+    (tmp_path / "taxa-dronefly.db-wal").write_bytes(b"")
+    (tmp_path / "taxa-dronefly.db-shm").write_bytes(b"0" * 32)
+    monkeypatch.setenv("TAXA_DIR", str(tmp_path))
+
+    assert refresh_taxa_db_copies.main([]) == 0
+    assert push_taxa_db.sha256(copy) == push_taxa_db.sha256(master)
+    assert not (tmp_path / "taxa-dronefly.db-wal").exists()
+    assert not (tmp_path / "taxa-dronefly.db-shm").exists()
+
+
+def test_refresh_copies_noop_when_current(tmp_path, monkeypatch, capsys):
+    master = tmp_path / "taxa.db"
+    master.write_bytes(b"build")
+    make_instance_copy(tmp_path, "taxa-Dronefly.db", "build", age=60)
+    monkeypatch.setenv("TAXA_DIR", str(tmp_path))
+
+    assert refresh_taxa_db_copies.main([]) == 0
+    assert "are up to date" in capsys.readouterr().out
+
+
+def test_refresh_copies_force_and_dry_run(tmp_path, monkeypatch, capsys):
+    master = tmp_path / "taxa.db"
+    master.write_bytes(b"new build")
+    copy = make_instance_copy(tmp_path, "taxa-Dronefly.db", "old build", age=60)
+    monkeypatch.setenv("TAXA_DIR", str(tmp_path))
+
+    assert refresh_taxa_db_copies.main(["--force", "--dry-run"]) == 0
+    assert "to refresh: taxa-Dronefly.db" in capsys.readouterr().out
+    assert copy.read_bytes() == b"old build"  # dry run wrote nothing
+
+    assert refresh_taxa_db_copies.main(["--force"]) == 0
+    assert copy.read_bytes() == b"new build"
+
+
+def test_refresh_copies_ignores_the_master_and_staging(tmp_path, monkeypatch):
+    (tmp_path / "taxa.db").write_bytes(b"build")
+    staging = tmp_path / "taxa-Dronefly.db.tmp"
+    staging.write_bytes(b"half")
+    monkeypatch.setenv("TAXA_DIR", str(tmp_path))
+
+    assert refresh_taxa_db_copies.main([]) == 0
+    assert staging.read_bytes() == b"half"
+
+
+def test_refresh_copies_without_a_master_is_a_failure(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("TAXA_DIR", str(tmp_path))
+
+    assert refresh_taxa_db_copies.main([]) == 1
+    assert "no master database" in capsys.readouterr().out
+
+
 def test_standby_scripts_know_the_same_checkouts():
     # The bundle manifest lists every checkout publish_standby publishes, and the
     # audit must accept exactly the same set of names.
@@ -565,12 +651,14 @@ TAXA_DB_CMD = f"stat -c '%Y' {check_standby.TAXA_DB} 2>/dev/null"
 TAXA_SHA_CMD = (
     f"sha256sum {check_standby.TAXA_DB} 2>/dev/null | cut -d' ' -f1 | cut -c1-12"
 )
+STALE_COPIES_CMD = check_standby.STALE_COPIES_CMD
 
 
 def test_check_standby_audits_the_scheduled_jobs():
     # The miner refresh, the push, the standby audit and the backup are timers; the
-    # standby stores taxa.db without building it, and both hosts must hold the same
-    # fresh file (it only rebuilds when upstream publishes archives).
+    # standby stores taxa.db without building it, both hosts must hold the same fresh
+    # file, and every per-instance copy must match its host's master (it only rebuilds
+    # when upstream publishes archives).
     now = int(time.time())
     sha = "0123456789ab"
     answers = {
@@ -583,11 +671,13 @@ def test_check_standby_audits_the_scheduled_jobs():
         (True, TAXA_DB_CMD): str(now - 3 * 86400),
         (False, TAXA_SHA_CMD): sha,
         (True, TAXA_SHA_CMD): sha,
+        (False, STALE_COPIES_CMD): "",
+        (True, STALE_COPIES_CMD): "",
     }
     audit = check_standby.Audit("synrg@standby")
     audit.sh = lambda cmd, remote=False, timeout=30: answers.get((remote, cmd))
     check_standby.audit_jobs(audit)
-    assert [r.status for r in audit.results] == [check_standby.PASS] * 8
+    assert [r.status for r in audit.results] == [check_standby.PASS] * 10
     assert {r.name for r in audit.results} == {
         "dronefly-miner.timer (primary)",
         "taxa-push.timer (primary)",
@@ -597,6 +687,8 @@ def test_check_standby_audits_the_scheduled_jobs():
         "taxa.db age (primary)",
         "taxa.db age (standby)",
         "taxa.db sha256",
+        "taxa.db copies match the master (primary)",
+        "taxa.db copies match the master (standby)",
     }
 
 
@@ -613,6 +705,8 @@ def test_check_standby_jobs_fail_on_missing_timers_and_stale_db():
         (True, TAXA_DB_CMD): None,
         (False, TAXA_SHA_CMD): "aaaaaaaaaaaa",
         (True, TAXA_SHA_CMD): None,  # no copy at all
+        (False, STALE_COPIES_CMD): "taxa-Dronefly.db",
+        (True, STALE_COPIES_CMD): "taxa-Dronefly.db",
     }
     audit = check_standby.Audit("synrg@standby")
     audit.sh = lambda cmd, remote=False, timeout=30: answers.get((remote, cmd))
@@ -626,6 +720,8 @@ def test_check_standby_jobs_fail_on_missing_timers_and_stale_db():
         "taxa.db age (primary)": check_standby.FAIL,
         "taxa.db age (standby)": check_standby.FAIL,
         "taxa.db sha256": check_standby.FAIL,
+        "taxa.db copies match the master (primary)": check_standby.FAIL,
+        "taxa.db copies match the master (standby)": check_standby.FAIL,
     }
 
 
@@ -641,6 +737,8 @@ def test_check_standby_jobs_fails_when_the_standby_copy_is_behind():
         (True, TAXA_DB_CMD): str(now - 86400),
         (False, TAXA_SHA_CMD): "aaaaaaaaaaaa",
         (True, TAXA_SHA_CMD): "bbbbbbbbbbbb",
+        (False, STALE_COPIES_CMD): "",
+        (True, STALE_COPIES_CMD): "taxa-Dronefly.db",
     }
     audit = check_standby.Audit("synrg@standby")
     audit.sh = lambda cmd, remote=False, timeout=30: answers.get((remote, cmd))

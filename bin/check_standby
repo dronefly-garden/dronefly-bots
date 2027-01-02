@@ -24,11 +24,13 @@ Checks:
 - **data** - a data directory per bot, so a restore has a home.
 - **backups** - the newest tarball per bot is recent enough to be worth restoring.
 - **disk** - enough free space for the restore plus a rebuild.
-- **jobs** - the scheduled host jobs are in place: `dronefly-miner.timer` enabled on
-  both hosts, `check-standby.timer` and `backup-redbot.timer` enabled on the primary,
-  and `taxa.db` no older than `MAX_TAXA_DB_AGE_DAYS` (the miner runs daily but only
-  rebuilds when upstream publishes newer archives, on roughly a weekly / 28-day
-  cadence).
+- **jobs** - the scheduled host jobs are in place: `dronefly-miner.timer` and
+  `taxa-push.timer` enabled on the primary, `dronefly-miner.timer` *not* enabled on the
+  standby (it stores `taxa.db`, it does not build it), `check-standby.timer` and
+  `backup-redbot.timer` enabled on the primary, and `taxa.db` no older than
+  `MAX_TAXA_DB_AGE_DAYS` and the same file on both hosts (the primary pushes it with
+  `bin/push_taxa_db`; the miner runs daily but only rebuilds when upstream publishes
+  newer archives, on roughly a weekly / 28-day cadence).
 
 Nothing is written on either host, and no file content is read beyond version strings.
 """
@@ -86,6 +88,7 @@ TAXA_DB = f"{RUN_DIR}/.local/share/dronefly-miner/taxa.db"
 # slowest cadence plus a week's slack before calling taxa.db stale.
 MAX_TAXA_DB_AGE_DAYS = 35
 MINER_TIMER = "dronefly-miner.timer"
+TAXA_PUSH_TIMER = "taxa-push.timer"
 STANDBY_AUDIT_TIMER = "check-standby.timer"
 BACKUP_TIMER = "backup-redbot.timer"
 
@@ -448,13 +451,28 @@ def audit_disk(a: Audit) -> None:
 
 
 def audit_jobs(a: Audit) -> None:
-    """The scheduled host jobs: the miner refresh, the standby audit, taxa.db age."""
-    a.both(
+    """The scheduled host jobs: the miner refresh, the push, the audit, taxa.db."""
+    a.local(
         "jobs",
         MINER_TIMER,
         f"systemctl is-enabled {MINER_TIMER} || true",
         lambda out: out.strip() in ("enabled", "static"),
         f"not enabled: the daily taxa.db refresh is not scheduled ({MINER_TIMER})",
+    )
+    a.local(
+        "jobs",
+        TAXA_PUSH_TIMER,
+        f"systemctl is-enabled {TAXA_PUSH_TIMER} || true",
+        lambda out: out.strip() in ("enabled", "static"),
+        f"not enabled: nothing pushes taxa.db to the standby ({TAXA_PUSH_TIMER})",
+    )
+    # The standby is a small, cold VPS: it stores taxa.db, it does not build it.
+    a.expect(
+        "jobs",
+        f"{MINER_TIMER} (standby)",
+        f"systemctl is-enabled {MINER_TIMER} 2>/dev/null || true",
+        lambda out: out.strip() not in ("enabled", "static"),
+        "enabled on the standby: it must not build taxa.db (the primary pushes it)",
     )
     a.local(
         "jobs",
@@ -476,6 +494,11 @@ def audit_jobs(a: Audit) -> None:
         f"stat -c '%Y' {TAXA_DB} 2>/dev/null",
         MAX_TAXA_DB_AGE_DAYS,
         "missing: taxa.db (a failover would need a rebuild first)",
+    )
+    a.compare(
+        "jobs",
+        "taxa.db sha256",
+        f"sha256sum {TAXA_DB} 2>/dev/null | cut -d' ' -f1 | cut -c1-12",
     )
 
 

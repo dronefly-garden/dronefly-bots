@@ -1,0 +1,12 @@
+# Pushes taxa.db to the standby daily at 02:00 local time (taxa-push.service), an
+# hour after the miner's 01:00 refresh. The push is a no-op unless the miner
+# rebuilt the database: the standby's sha256 is compared before anything moves.
+[Unit]
+Description=Push the built taxa.db to the standby daily
+
+[Timer]
+OnCalendar=*-*-* 02:00:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -21,6 +21,7 @@ import sqlite3
 import subprocess
 import sys
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -41,6 +42,7 @@ publish_standby = load_script("publish_standby")
 apply_standby = load_script("apply_standby")
 check_standby = load_script("check_standby")
 check_intents = load_script("check_intents")
+push_taxa_db = load_script("push_taxa_db")
 
 
 def git(cwd: Path, *args: str) -> str:
@@ -368,6 +370,147 @@ def test_rsync_command_is_the_backup_channels(tmp_path):
     assert cmd[6] == "atutuwej.wrweo.ca:standby-sync/"
 
 
+def make_taxa_db(path: Path, rows: int = 200) -> None:
+    """A small stand-in for the built taxa.db: WAL mode, as the miner leaves it."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(path))
+    try:
+        conn.execute("PRAGMA journal_mode = WAL")
+        conn.execute("CREATE TABLE taxa (id INTEGER PRIMARY KEY, name TEXT)")
+        conn.executemany(
+            "INSERT INTO taxa (name) VALUES (?)", [(f"taxon {i}",) for i in range(rows)]
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def journal_mode(path: Path) -> str:
+    conn = sqlite3.connect(str(path))
+    try:
+        return conn.execute("PRAGMA journal_mode").fetchone()[0]
+    finally:
+        conn.close()
+
+
+def test_push_taxa_db_snapshot_is_self_contained(tmp_path):
+    source = tmp_path / "taxa.db"
+    make_taxa_db(source)
+    staging = tmp_path / "taxa.db.push"
+    # A bot reading the live database while the snapshot runs cannot tear it.
+    reader = sqlite3.connect(str(source))
+    try:
+        assert reader.execute("SELECT count(*) FROM taxa").fetchone()[0] == 200
+        first = push_taxa_db.snapshot(source, staging)
+    finally:
+        reader.close()
+    assert journal_mode(staging) == "delete"
+    assert not staging.with_name(staging.name + "-wal").exists()
+    # The same database snapshots to the same bytes, so comparing the snapshot's
+    # sha256 with the standby's copy can say "in step" on an unchanged day.
+    assert push_taxa_db.snapshot(source, tmp_path / "again.db") == first
+    conn = sqlite3.connect(str(staging))
+    try:
+        assert conn.execute("SELECT count(*) FROM taxa").fetchone()[0] == 200
+    finally:
+        conn.close()
+
+
+def test_push_taxa_db_skips_when_the_standby_is_in_step(tmp_path, monkeypatch, capsys):
+    source = tmp_path / "taxa.db"
+    make_taxa_db(source)
+    staging = tmp_path / "taxa.db.push"
+    in_step = push_taxa_db.snapshot(source, staging)
+    staging.unlink()
+    monkeypatch.setenv("TAXA_DB", str(source))
+    monkeypatch.setattr(push_taxa_db, "remote_sha256", lambda dest: in_step)
+    calls: list[list[str]] = []
+    monkeypatch.setattr(
+        push_taxa_db.subprocess,
+        "run",
+        lambda cmd, **kwargs: calls.append(cmd) or SimpleNamespace(returncode=0, stderr=""),
+    )
+
+    assert push_taxa_db.main([]) == 0
+    assert "in step" in capsys.readouterr().out
+    assert calls == []
+    assert not staging.exists()
+
+
+def test_push_taxa_db_pushes_a_rebuilt_database(tmp_path, monkeypatch, capsys):
+    source = tmp_path / "taxa.db"
+    make_taxa_db(source)
+    monkeypatch.setenv("TAXA_DB", str(source))
+    monkeypatch.setattr(push_taxa_db, "remote_sha256", lambda dest: "0" * 64)
+    calls: list[list[str]] = []
+    monkeypatch.setattr(
+        push_taxa_db.subprocess,
+        "run",
+        lambda cmd, **kwargs: calls.append(cmd) or SimpleNamespace(returncode=0, stderr=""),
+    )
+
+    assert push_taxa_db.main([]) == 0
+    assert len(calls) == 1
+    cmd = calls[0]
+    assert cmd[:4] == ["rsync", "-a", "-e", "ssh -o BatchMode=yes"]
+    assert cmd[4].endswith("taxa.db.push")
+    assert cmd[5] == push_taxa_db.DEFAULT_DEST
+    assert "pushed" in capsys.readouterr().out
+    assert not (tmp_path / "taxa.db.push").exists()
+
+
+def test_push_taxa_db_reports_a_failed_transfer(tmp_path, monkeypatch, capsys):
+    source = tmp_path / "taxa.db"
+    make_taxa_db(source)
+    monkeypatch.setenv("TAXA_DB", str(source))
+    monkeypatch.setattr(push_taxa_db, "remote_sha256", lambda dest: None)
+    monkeypatch.setattr(
+        push_taxa_db.subprocess,
+        "run",
+        lambda cmd, **kwargs: SimpleNamespace(
+            returncode=23, stderr="ssh: connect to host failed"
+        ),
+    )
+
+    assert push_taxa_db.main([]) == 1
+    out = capsys.readouterr().out
+    assert "failed" in out and "ssh: connect to host failed" in out
+    assert not (tmp_path / "taxa.db.push").exists()
+
+
+def test_push_taxa_db_dry_run_changes_nothing(tmp_path, monkeypatch, capsys):
+    source = tmp_path / "taxa.db"
+    make_taxa_db(source)
+    monkeypatch.setenv("TAXA_DB", str(source))
+    monkeypatch.setattr(push_taxa_db, "remote_sha256", lambda dest: None)
+    calls: list[list[str]] = []
+    monkeypatch.setattr(push_taxa_db.subprocess, "run", lambda cmd, **k: calls.append(cmd))
+
+    assert push_taxa_db.main(["--dry-run"]) == 0
+    assert calls == []
+    assert not (tmp_path / "taxa.db.push").exists()
+    assert "to push" in capsys.readouterr().out
+
+
+def test_push_taxa_db_no_push_keeps_the_snapshot(tmp_path, monkeypatch, capsys):
+    source = tmp_path / "taxa.db"
+    make_taxa_db(source)
+    monkeypatch.setenv("TAXA_DB", str(source))
+    monkeypatch.setattr(push_taxa_db, "remote_sha256", lambda dest: None)
+    monkeypatch.setattr(push_taxa_db.subprocess, "run", lambda cmd, **k: None)
+
+    assert push_taxa_db.main(["--no-push"]) == 0
+    assert (tmp_path / "taxa.db.push").exists()
+    assert "nothing pushed" in capsys.readouterr().out
+
+
+def test_push_taxa_db_without_a_database_is_a_failure(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("TAXA_DB", str(tmp_path / "missing.db"))
+
+    assert push_taxa_db.main([]) == 1
+    assert "no taxa.db" in capsys.readouterr().out
+
+
 def test_standby_scripts_know_the_same_checkouts():
     # The bundle manifest lists every checkout publish_standby publishes, and the
     # audit must accept exactly the same set of names.
@@ -410,35 +553,46 @@ def test_check_standby_matches_compares_with_the_manifest():
 
 
 MINER_TIMER_CMD = "systemctl is-enabled dronefly-miner.timer || true"
+MINER_TIMER_STANDBY_CMD = "systemctl is-enabled dronefly-miner.timer 2>/dev/null || true"
+PUSH_TIMER_CMD = "systemctl is-enabled taxa-push.timer || true"
 AUDIT_TIMER_CMD = "systemctl is-enabled check-standby.timer || true"
 BACKUP_TIMER_CMD = "systemctl is-enabled backup-redbot.timer || true"
 TAXA_DB_CMD = f"stat -c '%Y' {check_standby.TAXA_DB} 2>/dev/null"
+TAXA_SHA_CMD = (
+    f"sha256sum {check_standby.TAXA_DB} 2>/dev/null | cut -d' ' -f1 | cut -c1-12"
+)
 
 
 def test_check_standby_audits_the_scheduled_jobs():
-    # The miner refresh, the standby audit and the backup are timers, and
-    # taxa.db must be fresh on both hosts (it only rebuilds when upstream
-    # publishes archives).
+    # The miner refresh, the push, the standby audit and the backup are timers; the
+    # standby stores taxa.db without building it, and both hosts must hold the same
+    # fresh file (it only rebuilds when upstream publishes archives).
     now = int(time.time())
+    sha = "0123456789ab"
     answers = {
         (False, MINER_TIMER_CMD): "enabled",
-        (True, MINER_TIMER_CMD): "enabled",
+        (True, MINER_TIMER_STANDBY_CMD): "disabled",
+        (False, PUSH_TIMER_CMD): "enabled",
         (False, AUDIT_TIMER_CMD): "enabled",
         (False, BACKUP_TIMER_CMD): "enabled",
         (False, TAXA_DB_CMD): str(now - 3 * 86400),
         (True, TAXA_DB_CMD): str(now - 3 * 86400),
+        (False, TAXA_SHA_CMD): sha,
+        (True, TAXA_SHA_CMD): sha,
     }
     audit = check_standby.Audit("synrg@standby")
     audit.sh = lambda cmd, remote=False, timeout=30: answers.get((remote, cmd))
     check_standby.audit_jobs(audit)
-    assert [r.status for r in audit.results] == [check_standby.PASS] * 6
+    assert [r.status for r in audit.results] == [check_standby.PASS] * 8
     assert {r.name for r in audit.results} == {
         "dronefly-miner.timer (primary)",
+        "taxa-push.timer (primary)",
         "dronefly-miner.timer (standby)",
         "check-standby.timer (primary)",
         "backup-redbot.timer (primary)",
         "taxa.db age (primary)",
         "taxa.db age (standby)",
+        "taxa.db sha256",
     }
 
 
@@ -447,23 +601,49 @@ def test_check_standby_jobs_fail_on_missing_timers_and_stale_db():
     stale = str(now - (check_standby.MAX_TAXA_DB_AGE_DAYS + 1) * 86400)
     answers = {
         (False, MINER_TIMER_CMD): "disabled",
-        (True, MINER_TIMER_CMD): "enabled",
+        (True, MINER_TIMER_STANDBY_CMD): "enabled",  # the standby must not build it
+        (False, PUSH_TIMER_CMD): "disabled",
         (False, AUDIT_TIMER_CMD): "disabled",
         (False, BACKUP_TIMER_CMD): "disabled",
         (False, TAXA_DB_CMD): stale,
         (True, TAXA_DB_CMD): None,
+        (False, TAXA_SHA_CMD): "aaaaaaaaaaaa",
+        (True, TAXA_SHA_CMD): None,  # no copy at all
     }
     audit = check_standby.Audit("synrg@standby")
     audit.sh = lambda cmd, remote=False, timeout=30: answers.get((remote, cmd))
     check_standby.audit_jobs(audit)
     assert {r.name: r.status for r in audit.results} == {
         "dronefly-miner.timer (primary)": check_standby.FAIL,
-        "dronefly-miner.timer (standby)": check_standby.PASS,
+        "taxa-push.timer (primary)": check_standby.FAIL,
+        "dronefly-miner.timer (standby)": check_standby.FAIL,
         "check-standby.timer (primary)": check_standby.FAIL,
         "backup-redbot.timer (primary)": check_standby.FAIL,
         "taxa.db age (primary)": check_standby.FAIL,
         "taxa.db age (standby)": check_standby.FAIL,
+        "taxa.db sha256": check_standby.FAIL,
     }
+
+
+def test_check_standby_jobs_fails_when_the_standby_copy_is_behind():
+    now = int(time.time())
+    answers = {
+        (False, MINER_TIMER_CMD): "enabled",
+        (True, MINER_TIMER_STANDBY_CMD): "disabled",
+        (False, PUSH_TIMER_CMD): "enabled",
+        (False, AUDIT_TIMER_CMD): "enabled",
+        (False, BACKUP_TIMER_CMD): "enabled",
+        (False, TAXA_DB_CMD): str(now - 86400),
+        (True, TAXA_DB_CMD): str(now - 86400),
+        (False, TAXA_SHA_CMD): "aaaaaaaaaaaa",
+        (True, TAXA_SHA_CMD): "bbbbbbbbbbbb",
+    }
+    audit = check_standby.Audit("synrg@standby")
+    audit.sh = lambda cmd, remote=False, timeout=30: answers.get((remote, cmd))
+    check_standby.audit_jobs(audit)
+    behind = {r.name: r for r in audit.results}["taxa.db sha256"]
+    assert behind.status == check_standby.FAIL
+    assert "primary aaaaaaaaaaaa != standby bbbbbbbbbbbb" in behind.detail
 
 
 def test_check_intents_clean_logs(tmp_path, capsys):

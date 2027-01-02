@@ -230,10 +230,11 @@ miner database, so steps 3-6 stay manual.
    `systemctl enable red@Dronefly.service red@Dumbo.service red@Polistes.service
    red@SeedWasp.service` (enable only - do not start). Enabling the bare template
    `red@.service` enables no instance: the primary enables each instance, which is why
-   `systemctl is-enabled red@.service` reports `indirect` there. Also copy
-   `dronefly-miner.service` and `dronefly-miner.timer` from `systemd/` and
-   `systemctl enable dronefly-miner.timer`: the daily `taxa.db` refresh, which the
-   standby has no crontab entry for (`Scheduled host jobs` below).
+   `systemctl is-enabled red@.service` reports `indirect` there. Do **not** install
+   `dronefly-miner.timer` here: the standby stores `taxa.db`, it does not build it
+   (`Scheduled host jobs` below). `atutuwej` is an 80 GB / 4 GB RAM / 2 vCPU VPS, below a
+   build's spec, and its CPU cannot run Polars at all - `dronefly-miner build` now fails
+   before downloading anything there. The primary pushes the built database instead.
 4. **Retire the old paths**: disable/mask the user-level unit in
    `~/.config/systemd/user/`, remove `python3.9` from `~/.local/bin` if nothing uses
    it, and drop the `red-3.5` pyenv environment once nothing references it. Leaving
@@ -242,18 +243,16 @@ miner database, so steps 3-6 stay manual.
    bot into `~/.local/share/<bot>`) so the instance dirs exist with current schema and
    `instance.json`, then confirm `bin/check_standby` reports no repo/env/service/data
    failures.
-6. **The miner DB** is kept fresh by `dronefly-miner.timer` (step 3), which rebuilds
-   `~/.local/share/dronefly-miner/taxa.db` daily when upstream publishes newer archives;
-   `systemctl start dronefly-miner` builds it now if it is missing (long: ~800 MiB of
-   downloads, ~30 GiB of disk while downloading). `bin/check_standby` fails its `taxa.db
-   age` check when it is more than 35 days old, and its `dronefly-miner.timer` check when
-   the timer is not enabled.
-   *Planned (2027-01-02 - `dronefly-monorepo/docs/roadmap.md`, `0.7.1.dev2`):* the standby
-   stops building `taxa.db`. `atutuwej`'s 80 GB disk, 4 GB RAM and 2 vCPUs are well below
-   a build's spec, and the ~29 GB archive cache is dead weight there for a <800 MB
-   database. The primary pushes its built `taxa.db` after the nightly build instead, so
-   the standby's `dronefly-miner.timer` is disabled, its archives are deleted, and the
-   `jobs` checks change to match.
+6. **The miner DB** arrives from the primary: `taxa-push.timer` there (01:00
+   `dronefly-miner.timer`, 02:00 push) runs `bin/push_taxa_db`, which snapshots
+   `~/.local/share/dronefly-miner/taxa.db` with sqlite's backup API (~800 MB) and rsyncs
+   it here, replacing the file atomically and only when the sha256 differs. Do not run
+   `dronefly-miner` on this host: `atutuwej` is an 80 GB / 4 GB RAM / 2 vCPU VPS - below a
+   build's spec (~30 GiB of disk while downloading) - and its CPU lacks the AVX/AVX2
+   features Polars needs, so a build dies with SIGILL after the ~31 GB download (the
+   miner's pre-flight check now fails fast instead). `bin/check_standby` fails when
+   `taxa.db` is missing or more than 35 days old, when the standby's copy differs from the
+   primary's, or when `dronefly-miner.timer` is enabled here.
 7. **Rehearse**: stop one bot on the primary, start it on the standby, check a command,
    then reverse. A standby that has never run a bot is a plan, not a capability.
 
@@ -272,8 +271,8 @@ miner database, so steps 3-6 stay manual.
   standby -> primary reachable. Without the timers running, "ready" decays the moment
   production is redeployed.
 - **Every scheduled host job is a systemd timer** (*Scheduled host jobs* below):
-  `dronefly-miner.timer` refreshes `taxa.db` daily on the primary (planned, `0.7.1.dev2`:
-  pushed to the standby from there instead of rebuilt on it), `check-standby.timer`
+  `dronefly-miner.timer` refreshes `taxa.db` daily on the primary, `taxa-push.timer`
+  pushes it to the standby there (the standby does not build it), `check-standby.timer`
   runs `bin/check_standby` weekly on the primary, `backup-redbot.timer` runs the 04:00
   backup there, and `check-intents.timer` (dev host, user unit) checks the Apis log. No
   hand-maintained crontab entries are left on the bot hosts. A failing timer fails its
@@ -370,7 +369,8 @@ hosts and nothing measured. The units live in `dronefly-bots/systemd/`:
 
 | unit | where | schedule | replaces |
 |---|---|---|---|
-| `dronefly-miner.service` + `.timer` | primary **and** standby, system unit (`User=redbot`) | daily 01:00 local, `Nice=19`, `uv run --directory /home/redbot/dronefly-monorepo dronefly-miner build` | the `~/bin/dronefly-miner.sh` crontab entry and its `build.log` |
+| `dronefly-miner.service` + `.timer` | primary only (system unit, `User=redbot`) | daily 01:00 local, `Nice=19`, `uv run --directory /home/redbot/dronefly-monorepo dronefly-miner build` | the `~/bin/dronefly-miner.sh` crontab entry and its `build.log` |
+| `taxa-push.service` + `.timer` | primary only, system unit (`User=redbot`) | daily 02:00 local, `bin/push_taxa_db` - snapshots the built `taxa.db` and rsyncs it to the standby, only when it changed | the standby's own `dronefly-miner.timer` (removed: its CPU and disk cannot run a build) |
 | `check-standby.service` + `.timer` | primary only, system unit (`User=redbot`) | weekly, `bin/check_standby --remote redbot@atutuwej.wrweo.ca --quiet` | nothing - the audit ran only when someone remembered |
 | `backup-redbot.service` + `.timer` | primary only (on the standby once it is promoted), system unit (`User=redbot`) | daily 04:00 local, `Nice=10`, `bin/backup_redbot` - checkpoints each workspace DB, tars every instance, rsyncs to `hope.edennet` and `atutuwej` | the `~/bin/backup_redbot` crontab entry |
 | `check-intents.service` + `.timer` | the Apis owner (`synrg`, dev host), **user** unit | daily, `bin/check_intents` | nothing - an intent warning was only seen in a checklist pre-flight |
@@ -378,14 +378,19 @@ hosts and nothing measured. The units live in `dronefly-bots/systemd/`:
 Install the system units as root on each host (and as the Apis owner for the user unit):
 
 ```sh
-# primary and standby
+# primary
 sudo cp ~redbot/dronefly-bots/systemd/dronefly-miner.{service,timer} \
+        ~redbot/dronefly-bots/systemd/taxa-push.{service,timer} \
         ~redbot/dronefly-bots/systemd/check-standby.{service,timer} \
         ~redbot/dronefly-bots/systemd/backup-redbot.{service,timer} /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable --now dronefly-miner.timer      # both hosts
+sudo systemctl enable --now dronefly-miner.timer      # primary only
+sudo systemctl enable --now taxa-push.timer           # primary only
 sudo systemctl enable --now check-standby.timer       # primary only
 sudo systemctl enable --now backup-redbot.timer       # primary only (standby: at failover)
+# standby: no miner - it stores the pushed taxa.db (disable and remove any timer there)
+sudo systemctl disable --now dronefly-miner.timer
+sudo rm /etc/systemd/system/dronefly-miner.{service,timer} && sudo systemctl daemon-reload
 # Apis owner on the dev host: user unit, symlinked from the checkout like the others
 mkdir -p ~/.config/systemd/user
 ln -sf ~/work/dronefly-bots/systemd/check-intents.{service,timer} ~/.config/systemd/user/
@@ -397,13 +402,35 @@ loginctl enable-linger "$USER"     # so the timer runs while logged out
 and the standby, `check-intents.timer` on the dev host; `backup-redbot.timer` replaces
 the last crontab entry (the primary's miner crontab entries, redbot's and synrg's, were
 dropped the same day). `check_standby` went from 53 to **58 checks** - **59** once
-`backup-redbot.timer` is enabled - with all `jobs` checks passing except the standby's
-`taxa.db age` (its copy was the 2026-11-20 one) until the first rebuild. A freshly
-enabled timer does not fire until its next tick, and `Persistent=true` does not backfill
-a timer that has never run: after `systemctl enable --now dronefly-miner.timer` run
-`sudo systemctl start dronefly-miner` once (on the standby that is the first build:
-~800 MiB of downloads, ~30 GiB of disk while downloading), which is also what the
-`taxa.db age` failure asks for.
+`backup-redbot.timer` is enabled. A freshly enabled timer does not fire until its next
+tick, and `Persistent=true` does not backfill a timer that has never run, so start
+`sudo systemctl start dronefly-miner` once on the primary.
+
+**The standby's first rebuild failed (2027-01-02 10:18 UTC) and changed the design.**
+`dronefly-miner` on `atutuwej` downloaded the taxonomy archive (82 MB) and the ~31 GB
+observations archive, then died with SIGILL (status 132): its CPU lacks the
+`avx, avx2, fma, bmi1, bmi2, lzcnt, pclmulqdq, movbe` features `polars-runtime-32`
+requires, which Polars only warns about at import - after the download. Three changes
+followed:
+
+- `dronefly-miner` now checks the CPU before downloading anything: it compares the loaded
+  Polars runtime's `BUILD_FEATURE_FLAGS` with the host's CPUID flags and fails with the
+  missing features and the remedy (`polars[rtcompat]`, or build on another host);
+  `POLARS_SKIP_CPU_CHECK=1` still bypasses it.
+- the standby no longer builds `taxa.db` at all: `taxa-push.timer` on the primary pushes
+  it daily (`bin/push_taxa_db`), and the standby's `dronefly-miner.timer` comes out.
+- the `jobs` checks in `bin/check_standby` follow: `dronefly-miner.timer` and
+  `taxa-push.timer` on the primary, `dronefly-miner.timer` *not* enabled on the standby,
+  and `taxa.db` must be the same file on both hosts.
+
+**Still to do on the hosts** (operator steps, in order): copy `taxa-push.{service,timer}`
+to `/etc/systemd/system` on the primary and `sudo systemctl enable --now taxa-push.timer`;
+disable and remove `dronefly-miner.{service,timer}` on the standby; delete the standby's
+archive cache (`~/.local/share/dronefly-miner/inaturalist-*.dwca.zip`,
+`inaturalist-taxonomy.dwca/`, `taxon_aggregates.parquet` - ~30 GB freed, keeping
+`taxa.db`); then run `~/dronefly-bots/bin/push_taxa_db` on the primary once, because the
+standby's copy is the 2026-11-20 one, and confirm `bin/check_standby` passes every `jobs`
+check.
 
 - Failures surface as failed units and journal lines: `systemctl --failed`,
   `journalctl -u dronefly-miner`, `journalctl -u check-standby`, and for the user timer
@@ -412,15 +439,18 @@ a timer that has never run: after `systemctl enable --now dronefly-miner.timer` 
   `latest.log`/`previous.log` because Apis is a console instance (*Development instances*
   in `checklists/README.md`), and takes `--journal-unit red@<Bot>` for an instance that
   runs under `red@.service`.
-- `bin/check_standby` now fails if `dronefly-miner.timer` is not enabled on either host,
-  if `check-standby.timer` is not enabled on the primary, or if `taxa.db` is missing or
-  more than 35 days old on either host (the miner only rebuilds when upstream publishes
-  newer archives - a ~7-day observation and ~28-day taxonomy cadence - so the threshold
-  allows the slower cadence plus a week's slack).
+- `bin/check_standby` now fails if `dronefly-miner.timer` or `taxa-push.timer` is not
+  enabled on the primary, if `dronefly-miner.timer` *is* enabled on the standby, if
+  `check-standby.timer` is not enabled on the primary, or if `taxa.db` is missing, more
+  than 35 days old, or a different file on the standby than on the primary (the miner only
+  rebuilds when upstream publishes newer archives - a ~7-day observation and ~28-day
+  taxonomy cadence - so the threshold allows the slower cadence plus a week's slack).
 - `backup-redbot.timer` runs `bin/backup_redbot` from the checkout, so the `~/bin`
   symlinks stay only for manual runs. At failover the standby becomes the backup host:
   enable `backup-redbot.timer` there, and mind `publish.backups` - the script rsyncs to
-  `atutuwej` as well as `hope.edennet`, which from the standby is itself.
+  `atutuwej` as well as `hope.edennet`, which from the standby is itself. It also becomes
+  the builder: enable `dronefly-miner.timer` there, and do not enable `taxa-push.timer`
+  until there is a new standby to push to.
 - The miner refresh, the standby audit and the backup are systemd timers now, so no
   hand-maintained crontab entries remain on the bot hosts (the primary's
   `~/bin/dronefly-miner.sh` and `~/bin/backup_redbot` crontab lines were dropped
@@ -431,13 +461,6 @@ a timer that has never run: after `systemctl enable --now dronefly-miner.timer` 
   the dev host's `taxa.db` / `taxa-<Instance>.db` copies now - schedule
   `scripts/dronefly-miner.sh` with `DRONEFLY_MONOREPO=~/work/dronefly-monorepo` from a
   user timer or cron if Apis/CuckooBee need fresh autocomplete.
-- *Planned 2027-01-02 (`dronefly-monorepo/docs/roadmap.md`, `0.7.1.dev2`):* the standby's
-  `dronefly-miner.timer` comes out - `atutuwej`'s 80 GB disk, 4 GB RAM and 2 vCPUs are
-  well below a build's spec, and its ~29 GB observation archive cache is dead weight for a
-  <800 MB database. The primary pushes its built `taxa.db` after the nightly build
-  (atomic replace on arrival), the standby keeps only `taxa.db`, and the `jobs` checks
-  change to expect the pushed copy. The standby's pending first rebuild above is
-  superseded by the first push.
 
 ## Decisions this doc assumes
 

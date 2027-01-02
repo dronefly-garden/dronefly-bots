@@ -1,0 +1,182 @@
+#!/usr/bin/env python3
+"""Push the built taxa.db to the standby: the primary builds it, the standby stores it.
+
+The standby (`atutuwej`) is an 80 GB disk / 4 GB RAM / 2 vCPU VPS - below what a build
+wants (~30 GiB of disk while downloading, and a CPU with AVX2 for Polars, which the
+miner now checks before it downloads anything) - so it does not run `dronefly-miner` at
+all. The primary builds `~/.local/share/dronefly-miner/taxa.db` daily with
+`dronefly-miner.timer` and pushes it here instead (`dronefly-monorepo/docs/roadmap.md`,
+the 0.7.1.dev2 scope). It is ~800 MB, which the primary's FTH upload moves faster than
+the standby could rebuild it.
+
+Run as `redbot` on the primary, from the system unit `taxa-push.timer` - the same
+direction, host, user, key and invocation `backup_redbot` and `bin/publish_standby`
+already use, because the standby cannot reach the primary.
+
+- What travels is a consistent snapshot taken with sqlite's backup API, with its journal
+  mode reset to DELETE so it is one self-contained file: the build leaves taxa.db in WAL
+  mode, and a bot reading the live database on the primary cannot tear the snapshot.
+- Nothing is transferred when the standby already holds the snapshot's sha256, so the
+  daily run is a no-op unless the miner rebuilt the database.
+- The standby's `taxa.db` is replaced atomically: rsync writes its temporary file in the
+  destination directory and renames it into place when the transfer completes, so a bot
+  reading it never sees a partial database.
+
+Options:
+  --dry-run     print what would be pushed, and change nothing
+  --no-push     take the snapshot, do not rsync it
+
+Overrides: STANDBY_DEST, TAXA_DB.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import os
+from pathlib import Path
+import shlex
+import sqlite3
+import subprocess  # nosec B404
+import sys
+
+TAXA_DB = Path.home() / ".local" / "share" / "dronefly-miner" / "taxa.db"
+# The same relative path on the standby: rsync's remote side and the ssh hash both run
+# in redbot's home there.
+REMOTE_TAXA_DB = ".local/share/dronefly-miner/taxa.db"
+DEFAULT_DEST = f"atutuwej.wrweo.ca:{REMOTE_TAXA_DB}"
+SSH = "ssh -o BatchMode=yes"
+RSYNC_TIMEOUT = 1800
+
+
+def say(text: str) -> None:
+    print(text)
+
+
+def sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(2**20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def remote_sha256(dest: str) -> str | None:
+    """The standby's copy's sha256, or None when there is no copy to read."""
+    host, _, path = dest.partition(":")
+    done = subprocess.run(
+        [
+            "ssh",
+            "-o",
+            "BatchMode=yes",
+            "-o",
+            "ConnectTimeout=10",
+            host,
+            f"sha256sum {shlex.quote(path)} 2>/dev/null | cut -d' ' -f1",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    if done.returncode != 0:
+        return None
+    return done.stdout.strip() or None
+
+
+def snapshot(source: Path, dest: Path) -> str:
+    """Write a consistent, self-contained copy of source to dest; return its sha256.
+
+    The live database is checkpointed and copied with sqlite's backup API (as
+    `backup_redbot` and `bin/publish_standby` do), so a bot reading it while this runs
+    cannot tear the copy; the copy's journal mode is reset to DELETE so it needs no
+    -wal/-shm sidecar on the way over or on the standby.
+    """
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.unlink(missing_ok=True)
+
+    live = sqlite3.connect(str(source), timeout=30)
+    try:
+        try:
+            live.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+        except sqlite3.Error as exc:
+            say(f"checkpoint failed: {source}: {exc}")
+        copy = sqlite3.connect(str(dest))
+        try:
+            live.backup(copy)
+        finally:
+            copy.close()
+    finally:
+        live.close()
+
+    copy = sqlite3.connect(str(dest))
+    copy.isolation_level = None  # autocommit: the pragma is not one transaction
+    try:
+        copy.execute("PRAGMA journal_mode = DELETE;")
+    finally:
+        copy.close()
+    return sha256(dest)
+
+
+def rsync_command(snapshot_path: Path, dest: str) -> list[str]:
+    """The push: same host, user, key and invocation `backup_redbot` uses."""
+    return ["rsync", "-a", "-e", SSH, str(snapshot_path), dest]
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--dry-run", action="store_true", help="change nothing")
+    parser.add_argument(
+        "--no-push", action="store_true", help="take the snapshot, do not rsync it"
+    )
+    args = parser.parse_args(argv)
+
+    source = Path(os.environ.get("TAXA_DB", TAXA_DB))
+    dest = os.environ.get("STANDBY_DEST", DEFAULT_DEST)
+    staging = source.with_name(source.name + ".push")
+
+    if not source.is_file():
+        say(f"failed    : no taxa.db at {source} (nothing to push)")
+        return 1
+    if args.dry_run:
+        current = remote_sha256(dest)
+        state = "in step" if current == sha256(source) else "to push"
+        say(f"taxa.db   : {source} ({state}; {dest} has {current or 'nothing'})")
+        say("(dry run: nothing written, nothing pushed)")
+        return 0
+
+    try:
+        snap_sha = snapshot(source, staging)
+    except (OSError, sqlite3.Error) as exc:
+        staging.unlink(missing_ok=True)
+        say(f"failed    : snapshot of {source}: {exc}")
+        return 1
+
+    if remote_sha256(dest) == snap_sha:
+        staging.unlink(missing_ok=True)
+        say(f"in step   : {dest} already has {snap_sha[:12]}")
+        return 0
+    say(f"snapshot  : {snap_sha[:12]} ({staging})")
+
+    if args.no_push:
+        say("(local only; nothing pushed)")
+        return 0
+
+    cmd = rsync_command(staging, dest)
+    try:
+        done = subprocess.run(
+            cmd, capture_output=True, text=True, timeout=RSYNC_TIMEOUT
+        )
+    except subprocess.TimeoutExpired:
+        say(f"failed    : rsync to {dest} timed out after {RSYNC_TIMEOUT}s")
+        return 1
+    finally:
+        staging.unlink(missing_ok=True)
+    if done.returncode != 0:
+        say(f"failed    : rsync to {dest}: {done.stderr.strip()}")
+        return 1
+    say(f"pushed    : {dest} ({snap_sha[:12]})")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -1,0 +1,17 @@
+# System unit for redbot on the primary: push the built taxa.db to the standby.
+# The standby (atutuwej) is an 80 GB / 4 GB RAM / 2 vCPU VPS and does not build
+# taxa.db at all - the primary builds it daily with dronefly-miner.timer and sends
+# the ~800 MB file here (docs/hosts.md, "Scheduled host jobs").
+# Install: copy next to red@.service in /etc/systemd/system, then
+#   systemctl daemon-reload && systemctl enable --now taxa-push.timer
+[Unit]
+Description=Push the built taxa.db to the standby
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=redbot
+Group=redbot
+ExecStart=/home/redbot/dronefly-bots/bin/push_taxa_db
+TimeoutStartSec=3h

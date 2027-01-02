@@ -304,7 +304,10 @@ to the primary exists, or is needed:
   last bundle is replayable after the primary is gone.
 - **`bin/check_standby`** reads the same manifest: its `bundle` group fails when the
   manifest is missing or older than 2 hours, and its repo checks compare the standby's
-  origin/branch/HEAD with the manifest, not a live read of the primary.
+  origin/branch/HEAD with the manifest, not a live read of the primary. So a checkout
+  moved by hand on both hosts (a `git pull` in `~/dronefly-bots`, say) shows as
+  `standby ... != bundle ...` until the next publish tick records the new refs (within 10
+  minutes, plus the 2-minute apply); the failure detail says as much.
 
 Install (once, as the operator; the units live in `dronefly-bots/systemd/` and are
 symlinked into redbot's user unit directory, as the scripts are into `~/bin`). Note

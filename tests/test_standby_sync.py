@@ -404,8 +404,9 @@ def test_check_standby_matches_compares_with_the_manifest():
     audit.sh = lambda cmd, remote=False, timeout=30: "main"
     audit.matches("repos", "x branch", "git branch", "main")
     assert audit.results[-1].status == check_standby.PASS
-    audit.matches("repos", "y branch", "git branch", "other")
+    audit.matches("repos", "y branch", "git branch", "other", hint=check_standby.PUBLISH_HINT)
     assert audit.results[-1].status == check_standby.FAIL
+    assert "last published refs" in audit.results[-1].detail
 
 
 MINER_TIMER_CMD = "systemctl is-enabled dronefly-miner.timer || true"

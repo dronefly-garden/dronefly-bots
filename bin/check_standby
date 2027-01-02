@@ -71,6 +71,13 @@ BOTS = ("Dronefly", "Dumbo", "Polistes", "SeedWasp")
 BUNDLE_DIR = f"{RUN_DIR}/standby-sync"
 MANIFEST_NAME = "deployed.json"
 MAX_BUNDLE_AGE_HOURS = 2
+# The bundle is the refs the primary last published (standby-publish.timer, every
+# 10 minutes), not a live read: a checkout moved by hand on both hosts fails the
+# repo checks until the next publish tick records it.
+PUBLISH_HINT = (
+    "bundle is the last published refs (standby-publish.timer, every 10 min); "
+    "a checkout moved by hand shows here until the next publish tick"
+)
 MAX_BACKUP_AGE_HOURS = 48
 MIN_FREE_GIB = 20
 TAXA_DB = f"{RUN_DIR}/.local/share/dronefly-miner/taxa.db"
@@ -221,16 +228,22 @@ class Audit:
         cmd: str,
         want: str,
         normalize: Callable[[str], str] | None = None,
+        hint: str = "",
     ) -> None:
         """Compare the standby's output with a value the bundle manifest names."""
         got = self.sh(cmd, remote=True)
         if normalize is not None:
             want = normalize(want)
             got = None if got is None else normalize(got)
+        suffix = f" - {hint}" if hint else ""
         if got is None:
-            self.add(group, name, FAIL, f"missing on standby (bundle: {want or '?'})")
+            self.add(
+                group, name, FAIL, f"missing on standby (bundle: {want or '?'}){suffix}"
+            )
         elif got != want:
-            self.add(group, name, FAIL, f"standby {got or '?'} != bundle {want or '?'}")
+            self.add(
+                group, name, FAIL, f"standby {got or '?'} != bundle {want or '?'}{suffix}"
+            )
         else:
             self.add(group, name, PASS, got)
 
@@ -299,12 +312,14 @@ def audit_repos(a: Audit, manifest: Optional[dict]) -> None:
             f"{repo} branch",
             git("-C", path, "branch", "--show-current"),
             want.get("branch", ""),
+            hint=PUBLISH_HINT,
         )
         a.matches(
             "repos",
             f"{repo} HEAD",
             git("-C", path, "rev-parse", "--verify", "HEAD"),
             want.get("head", ""),
+            hint=PUBLISH_HINT,
         )
 
 

@@ -450,11 +450,15 @@ def test_push_taxa_db_pushes_a_rebuilt_database(tmp_path, monkeypatch, capsys):
     )
 
     assert push_taxa_db.main([]) == 0
-    assert len(calls) == 1
+    assert len(calls) == 2
     cmd = calls[0]
     assert cmd[:4] == ["rsync", "-a", "-e", "ssh -o BatchMode=yes"]
     assert cmd[4].endswith("taxa.db.push")
     assert cmd[5] == push_taxa_db.DEFAULT_DEST
+    # The replaced copy's WAL sidecars go too: the snapshot is a DELETE-mode db.
+    cleanup = calls[1]
+    assert cleanup[0] == "ssh"
+    assert cleanup[-1].endswith("taxa.db-wal .local/share/dronefly-miner/taxa.db-shm")
     assert "pushed" in capsys.readouterr().out
     assert not (tmp_path / "taxa.db.push").exists()
 

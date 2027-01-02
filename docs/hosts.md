@@ -246,8 +246,13 @@ miner database, so steps 3-6 stay manual.
 6. **The miner DB** arrives from the primary: `taxa-push.timer` there (01:00
    `dronefly-miner.timer`, 02:00 push) runs `bin/push_taxa_db`, which snapshots
    `~/.local/share/dronefly-miner/taxa.db` with sqlite's backup API (~800 MB) and rsyncs
-   it here, replacing the file atomically and only when the sha256 differs. Do not run
-   `dronefly-miner` on this host: `atutuwej` is an 80 GB / 4 GB RAM / 2 vCPU VPS - below a
+   it here, replacing the file atomically and only when the sha256 differs. Nothing else
+   in that directory is needed at runtime: the archives, the extracted taxonomy CSVs and
+   `taxon_aggregates.parquet` are build-time inputs, and the search rows in `taxa.db`
+   already carry what the parquet feeds it. The standby therefore keeps exactly one file;
+   the push also removes any `-wal`/`-shm` sidecars an older WAL-mode copy left behind.
+   Do not run `dronefly-miner` on this host: `atutuwej` is an 80 GB / 4 GB RAM / 2 vCPU
+   VPS - below a
    build's spec (~30 GiB of disk while downloading) - and its CPU lacks the AVX/AVX2
    features Polars needs, so a build dies with SIGILL after the ~31 GB download (the
    miner's pre-flight check now fails fast instead). `bin/check_standby` fails when
@@ -427,10 +432,10 @@ followed:
 to `/etc/systemd/system` on the primary and `sudo systemctl enable --now taxa-push.timer`;
 disable and remove `dronefly-miner.{service,timer}` on the standby; delete the standby's
 archive cache (`~/.local/share/dronefly-miner/inaturalist-*.dwca.zip`,
-`inaturalist-taxonomy.dwca/`, `taxon_aggregates.parquet` - ~30 GB freed, keeping
-`taxa.db`); then run `~/dronefly-bots/bin/push_taxa_db` on the primary once, because the
-standby's copy is the 2026-11-20 one, and confirm `bin/check_standby` passes every `jobs`
-check.
+`inaturalist-taxonomy.dwca/`, `taxon_aggregates.parquet`, plus any `taxa*.db-wal`/`-shm`
+- ~30 GB freed, keeping only `taxa.db`); then run `~/dronefly-bots/bin/push_taxa_db` on
+the primary once, because the standby's copy is the 2026-11-20 one, and confirm
+`bin/check_standby` passes every `jobs` check.
 
 - Failures surface as failed units and journal lines: `systemctl --failed`,
   `journalctl -u dronefly-miner`, `journalctl -u check-standby`, and for the user timer

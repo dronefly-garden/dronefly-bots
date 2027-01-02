@@ -21,6 +21,11 @@ already use, because the standby cannot reach the primary.
 - The standby's `taxa.db` is replaced atomically: rsync writes its temporary file in the
   destination directory and renames it into place when the transfer completes, so a bot
   reading it never sees a partial database.
+- Nothing else is needed there: the archives, the extracted taxonomy CSVs and
+  `taxon_aggregates.parquet` are build-time inputs only, and the counts the parquet feeds
+  are baked into the database's search rows by `load_fts_taxa`. Any -wal/-shm sidecars
+  left by an older WAL-mode copy are removed after the push, so the standby keeps exactly
+  one file.
 
 Options:
   --dry-run     print what would be pushed, and change nothing
@@ -81,6 +86,34 @@ def remote_sha256(dest: str) -> str | None:
     if done.returncode != 0:
         return None
     return done.stdout.strip() or None
+
+
+def remove_remote_sidecars(dest: str) -> None:
+    """Drop -wal/-shm left by a WAL-mode copy the push just replaced.
+
+    The snapshot is a DELETE-mode database, so it needs neither sidecar; an older
+    build's leftovers beside it would only be confusing (SQLite ignores them, since
+    the header no longer says WAL). Best effort: the push itself already succeeded.
+    """
+    host, _, path = dest.partition(":")
+    sidecars = " ".join(f"{shlex.quote(path)}{suffix}" for suffix in ("-wal", "-shm"))
+    try:
+        subprocess.run(
+            [
+                "ssh",
+                "-o",
+                "BatchMode=yes",
+                "-o",
+                "ConnectTimeout=10",
+                host,
+                f"rm -f {sidecars}",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        say(f"note      : could not remove stale sidecars on the standby: {exc}")
 
 
 def snapshot(source: Path, dest: Path) -> str:
@@ -174,6 +207,7 @@ def main(argv: list[str] | None = None) -> int:
     if done.returncode != 0:
         say(f"failed    : rsync to {dest}: {done.stderr.strip()}")
         return 1
+    remove_remote_sidecars(dest)
     say(f"pushed    : {dest} ({snap_sha[:12]})")
     return 0
 

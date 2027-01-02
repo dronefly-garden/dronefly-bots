@@ -378,6 +378,15 @@ systemctl --user daemon-reload && systemctl --user enable --now check-intents.ti
 loginctl enable-linger "$USER"     # so the timer runs while logged out
 ```
 
+**Installed 2027-01-02** on the primary and the standby (`dronefly-miner.timer`,
+`check-standby.timer`): `check_standby` went from 53 to **58 checks**, with all five `jobs`
+checks passing except the standby's `taxa.db age` (its copy was the 2026-11-20 one) until
+the first rebuild. A freshly enabled timer does not fire until its next tick, and
+`Persistent=true` does not backfill a timer that has never run: after
+`systemctl enable --now dronefly-miner.timer` run `sudo systemctl start dronefly-miner`
+once (on the standby that is the first build: ~800 MiB of downloads, ~30 GiB of disk
+while downloading), which is also what the `taxa.db age` failure asks for.
+
 - Failures surface as failed units and journal lines: `systemctl --failed`,
   `journalctl -u dronefly-miner`, `journalctl -u check-standby`, and for the user timer
   `journalctl --user -u check-intents`. `bin/check_intents` exits 1 when the Apis log has

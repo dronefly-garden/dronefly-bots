@@ -244,10 +244,13 @@ miner database, so steps 3-6 stay manual.
    `instance.json`, then confirm `bin/check_standby` reports no repo/env/service/data
    failures.
 6. **The miner DB** arrives from the primary: `taxa-push.timer` there (01:00
-   `dronefly-miner.timer`, 02:00 push) runs `bin/push_taxa_db`, which snapshots
-   `~/.local/share/dronefly-miner/taxa.db` with sqlite's backup API (~800 MB) and rsyncs
-   it here, replacing the file atomically and only when the sha256 differs. The push then
-   runs `bin/refresh_taxa_db_copies` here with the primary's copy names (`--copies`),
+   `dronefly-miner.timer`, 02:00 push) runs `bin/push_taxa_db`, which mirrors
+   `~/.local/share/dronefly-miner/taxa.db` byte-for-byte (~800 MB, after folding any
+   non-empty `-wal` into it) and rsyncs it here, replacing the file atomically and only
+   when the sha256 differs - the two hosts' masters must hash the same, because the audit
+   compares them and the per-instance copies are byte copies of the master on both hosts.
+   The push then runs `bin/refresh_taxa_db_copies` here with the primary's copy names
+   (`--copies`),
    which refreshes each `taxa-<Instance>.db` from the pushed master, creates any copy the
    standby is missing, and fails on a copy the primary does not have - the copies have to
    move too, because `inatcog` opens an instance's own copy when one exists and reloads
@@ -256,8 +259,8 @@ miner database, so steps 3-6 stay manual.
    Dronefly and SeedWasp (Dumbo and Polistes never read `taxa.db`). Nothing else in that
    directory is needed at runtime: the archives, the extracted taxonomy CSVs and
    `taxon_aggregates.parquet` are build-time inputs, and the search rows in `taxa.db`
-   already carry what the parquet feeds it. Any `-wal`/`-shm` sidecars an older WAL-mode
-   copy left behind are removed. Do not run `dronefly-miner` on this host: `atutuwej` is
+   already carry what the parquet feeds it. Any `-wal`/`-shm` sidecars left beside the
+   replaced master are removed. Do not run `dronefly-miner` on this host: `atutuwej` is
    an 80 GB / 4 GB RAM / 2 vCPU VPS - below a build's spec (~30 GiB of disk while
    downloading) - and its CPU lacks the AVX/AVX2 features Polars needs, so a build dies
    with SIGILL after the ~31 GB download (the miner's pre-flight check now fails fast

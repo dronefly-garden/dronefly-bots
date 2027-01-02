@@ -13,11 +13,13 @@ Run as `redbot` on the primary, from the system unit `taxa-push.timer` - the sam
 direction, host, user, key and invocation `backup_redbot` and `bin/publish_standby`
 already use, because the standby cannot reach the primary.
 
-- What travels is a consistent snapshot taken with sqlite's backup API, with its journal
-  mode reset to DELETE so it is one self-contained file: the build leaves taxa.db in WAL
-  mode, and a bot reading the live database on the primary cannot tear the snapshot.
-- Nothing is transferred when the standby already holds the snapshot's sha256, so the
-  daily run is a no-op unless the miner rebuilt the database.
+- What travels is the master database itself, byte-for-byte: the standby's copy must hash
+  the same as the primary's (`bin/check_standby` compares their sha256, and the
+  per-instance copies are byte copies of it on both hosts). The master is never written in
+  place - the build renames a finished file over it and the bots only read it - so it is
+  mirrored as it stands, after folding any non-empty `-wal` into it.
+- Nothing is transferred when the standby already holds the master's sha256, so the daily
+  run is a no-op unless the miner rebuilt the database.
 - The standby's `taxa.db` is replaced atomically: rsync writes its temporary file in the
   destination directory and renames it into place when the transfer completes, so a bot
   reading it never sees a partial database.
@@ -34,8 +36,7 @@ already use, because the standby cannot reach the primary.
   by `load_fts_taxa` - none of them is needed on the standby.
 
 Options:
-  --dry-run     print what would be pushed, and change nothing
-  --no-push     take the snapshot, do not rsync it
+  --dry-run     print whether the standby is in step, and change nothing
 
 Overrides: STANDBY_DEST, TAXA_DB.
 """
@@ -145,11 +146,11 @@ def refresh_remote_copies(dest: str, copies: list[str]) -> bool:
 
 
 def remove_remote_sidecars(dest: str) -> None:
-    """Drop -wal/-shm left by a WAL-mode copy the push just replaced.
+    """Drop -wal/-shm left beside the master the push just replaced.
 
-    The snapshot is a DELETE-mode database, so it needs neither sidecar; an older
-    build's leftovers beside it would only be confusing (SQLite ignores them, since
-    the header no longer says WAL). Best effort: the push itself already succeeded.
+    The mirror is a whole file (any WAL was checkpointed into it first); a stale
+    sidecar from an earlier copy is only confusing. Best effort: the push itself
+    already succeeded.
     """
     host, _, path = dest.partition(":")
     sidecars = " ".join(f"{shlex.quote(path)}{suffix}" for suffix in ("-wal", "-shm"))
@@ -172,85 +173,51 @@ def remove_remote_sidecars(dest: str) -> None:
         say(f"note      : could not remove stale sidecars on the standby: {exc}")
 
 
-def snapshot(source: Path, dest: Path) -> str:
-    """Write a consistent, self-contained copy of source to dest; return its sha256.
-
-    The live database is checkpointed and copied with sqlite's backup API (as
-    `backup_redbot` and `bin/publish_standby` do), so a bot reading it while this runs
-    cannot tear the copy; the copy's journal mode is reset to DELETE so it needs no
-    -wal/-shm sidecar on the way over or on the standby.
-    """
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.unlink(missing_ok=True)
-
-    live = sqlite3.connect(str(source), timeout=30)
+def checkpoint(source: Path) -> None:
+    """Fold any non-empty WAL into the master, so its bytes are the whole database."""
+    wal = source.with_name(source.name + "-wal")
+    if not wal.exists() or wal.stat().st_size == 0:
+        return
+    conn = sqlite3.connect(str(source), timeout=30)
     try:
-        try:
-            live.execute("PRAGMA wal_checkpoint(TRUNCATE);")
-        except sqlite3.Error as exc:
-            say(f"checkpoint failed: {source}: {exc}")
-        copy = sqlite3.connect(str(dest))
-        try:
-            live.backup(copy)
-        finally:
-            copy.close()
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+    except sqlite3.Error as exc:
+        say(f"note      : checkpoint of {source}: {exc}")
     finally:
-        live.close()
-
-    copy = sqlite3.connect(str(dest))
-    copy.isolation_level = None  # autocommit: the pragma is not one transaction
-    try:
-        copy.execute("PRAGMA journal_mode = DELETE;")
-    finally:
-        copy.close()
-    return sha256(dest)
+        conn.close()
 
 
-def rsync_command(snapshot_path: Path, dest: str) -> list[str]:
+def rsync_command(source: Path, dest: str) -> list[str]:
     """The push: same host, user, key and invocation `backup_redbot` uses."""
-    return ["rsync", "-a", "-e", SSH, str(snapshot_path), dest]
+    return ["rsync", "-a", "-e", SSH, str(source), dest]
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--dry-run", action="store_true", help="change nothing")
-    parser.add_argument(
-        "--no-push", action="store_true", help="take the snapshot, do not rsync it"
-    )
     args = parser.parse_args(argv)
 
     source = Path(os.environ.get("TAXA_DB", TAXA_DB))
     dest = os.environ.get("STANDBY_DEST", DEFAULT_DEST)
-    staging = source.with_name(source.name + ".push")
 
     if not source.is_file():
         say(f"failed    : no taxa.db at {source} (nothing to push)")
         return 1
     if args.dry_run:
+        local_sha = sha256(source)
         current = remote_sha256(dest)
-        state = "in step" if current == sha256(source) else "to push"
+        state = "in step" if current == local_sha else "to push"
         say(f"taxa.db   : {source} ({state}; {dest} has {current or 'nothing'})")
         say("(dry run: nothing written, nothing pushed)")
         return 0
 
-    try:
-        snap_sha = snapshot(source, staging)
-    except (OSError, sqlite3.Error) as exc:
-        staging.unlink(missing_ok=True)
-        say(f"failed    : snapshot of {source}: {exc}")
-        return 1
-
-    if remote_sha256(dest) == snap_sha:
-        staging.unlink(missing_ok=True)
-        say(f"in step   : {dest} already has {snap_sha[:12]}")
-        return 0
-    say(f"snapshot  : {snap_sha[:12]} ({staging})")
-
-    if args.no_push:
-        say("(local only; nothing pushed)")
+    checkpoint(source)
+    local_sha = sha256(source)
+    if remote_sha256(dest) == local_sha:
+        say(f"in step   : {dest} already has {local_sha[:12]}")
         return 0
 
-    cmd = rsync_command(staging, dest)
+    cmd = rsync_command(source, dest)
     try:
         done = subprocess.run(
             cmd, capture_output=True, text=True, timeout=RSYNC_TIMEOUT
@@ -258,15 +225,13 @@ def main(argv: list[str] | None = None) -> int:
     except subprocess.TimeoutExpired:
         say(f"failed    : rsync to {dest} timed out after {RSYNC_TIMEOUT}s")
         return 1
-    finally:
-        staging.unlink(missing_ok=True)
     if done.returncode != 0:
         say(f"failed    : rsync to {dest}: {done.stderr.strip()}")
         return 1
     remove_remote_sidecars(dest)
     if not refresh_remote_copies(dest, local_copies(source)):
         return 1
-    say(f"pushed    : {dest} ({snap_sha[:12]})")
+    say(f"pushed    : {dest} ({local_sha[:12]})")
     return 0
 
 

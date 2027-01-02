@@ -396,43 +396,10 @@ def make_taxa_db(path: Path, rows: int = 200) -> None:
         conn.close()
 
 
-def journal_mode(path: Path) -> str:
-    conn = sqlite3.connect(str(path))
-    try:
-        return conn.execute("PRAGMA journal_mode").fetchone()[0]
-    finally:
-        conn.close()
-
-
-def test_push_taxa_db_snapshot_is_self_contained(tmp_path):
-    source = tmp_path / "taxa.db"
-    make_taxa_db(source)
-    staging = tmp_path / "taxa.db.push"
-    # A bot reading the live database while the snapshot runs cannot tear it.
-    reader = sqlite3.connect(str(source))
-    try:
-        assert reader.execute("SELECT count(*) FROM taxa").fetchone()[0] == 200
-        first = push_taxa_db.snapshot(source, staging)
-    finally:
-        reader.close()
-    assert journal_mode(staging) == "delete"
-    assert not staging.with_name(staging.name + "-wal").exists()
-    # The same database snapshots to the same bytes, so comparing the snapshot's
-    # sha256 with the standby's copy can say "in step" on an unchanged day.
-    assert push_taxa_db.snapshot(source, tmp_path / "again.db") == first
-    conn = sqlite3.connect(str(staging))
-    try:
-        assert conn.execute("SELECT count(*) FROM taxa").fetchone()[0] == 200
-    finally:
-        conn.close()
-
-
 def test_push_taxa_db_skips_when_the_standby_is_in_step(tmp_path, monkeypatch, capsys):
     source = tmp_path / "taxa.db"
     make_taxa_db(source)
-    staging = tmp_path / "taxa.db.push"
-    in_step = push_taxa_db.snapshot(source, staging)
-    staging.unlink()
+    in_step = push_taxa_db.sha256(source)
     monkeypatch.setenv("TAXA_DB", str(source))
     monkeypatch.setattr(push_taxa_db, "remote_sha256", lambda dest: in_step)
     calls: list[list[str]] = []
@@ -441,7 +408,6 @@ def test_push_taxa_db_skips_when_the_standby_is_in_step(tmp_path, monkeypatch, c
     assert push_taxa_db.main([]) == 0
     assert "in step" in capsys.readouterr().out
     assert calls == []
-    assert not staging.exists()
 
 
 def test_push_taxa_db_pushes_a_rebuilt_database(tmp_path, monkeypatch, capsys):
@@ -459,9 +425,9 @@ def test_push_taxa_db_pushes_a_rebuilt_database(tmp_path, monkeypatch, capsys):
     assert len(calls) == 3
     cmd = calls[0]
     assert cmd[:4] == ["rsync", "-a", "-e", "ssh -o BatchMode=yes"]
-    assert cmd[4].endswith("taxa.db.push")
+    assert cmd[4] == str(source)
     assert cmd[5] == push_taxa_db.DEFAULT_DEST
-    # The replaced copy's WAL sidecars go too: the snapshot is a DELETE-mode db.
+    # Stale WAL sidecars beside the master the push replaced go too.
     cleanup = calls[1]
     assert cleanup[0] == "ssh"
     assert cleanup[-1].endswith("taxa.db-wal .local/share/dronefly-miner/taxa.db-shm")
@@ -473,7 +439,6 @@ def test_push_taxa_db_pushes_a_rebuilt_database(tmp_path, monkeypatch, capsys):
         "--copies taxa-Dronefly.db,taxa-SeedWasp.db"
     )
     assert "pushed" in capsys.readouterr().out
-    assert not (tmp_path / "taxa.db.push").exists()
 
 
 def test_push_taxa_db_without_copies_mirrors_an_empty_set(tmp_path, monkeypatch):
@@ -506,7 +471,6 @@ def test_push_taxa_db_reports_a_failed_transfer(tmp_path, monkeypatch, capsys):
     assert push_taxa_db.main([]) == 1
     out = capsys.readouterr().out
     assert "failed" in out and "ssh: connect to host failed" in out
-    assert not (tmp_path / "taxa.db.push").exists()
 
 
 def test_push_taxa_db_dry_run_changes_nothing(tmp_path, monkeypatch, capsys):
@@ -519,20 +483,7 @@ def test_push_taxa_db_dry_run_changes_nothing(tmp_path, monkeypatch, capsys):
 
     assert push_taxa_db.main(["--dry-run"]) == 0
     assert calls == []
-    assert not (tmp_path / "taxa.db.push").exists()
     assert "to push" in capsys.readouterr().out
-
-
-def test_push_taxa_db_no_push_keeps_the_snapshot(tmp_path, monkeypatch, capsys):
-    source = tmp_path / "taxa.db"
-    make_taxa_db(source)
-    monkeypatch.setenv("TAXA_DB", str(source))
-    monkeypatch.setattr(push_taxa_db, "remote_sha256", lambda dest: None)
-    monkeypatch.setattr(push_taxa_db.subprocess, "run", lambda cmd, **k: None)
-
-    assert push_taxa_db.main(["--no-push"]) == 0
-    assert (tmp_path / "taxa.db.push").exists()
-    assert "nothing pushed" in capsys.readouterr().out
 
 
 def test_push_taxa_db_without_a_database_is_a_failure(tmp_path, monkeypatch, capsys):

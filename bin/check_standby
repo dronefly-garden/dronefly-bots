@@ -6,8 +6,8 @@ nothing else, so it drifts silently. This walks the checks that decide whether a
 failover would actually work, comparing the standby with the host you run it from,
 and exits non-zero if anything is missing or out of step.
 
-    bin/check_standby                          # audit synrg@atutuwej.wrweo.ca
-    bin/check_standby --remote synrg@other.host
+    bin/check_standby                          # audit atutuwej.wrweo.ca
+    bin/check_standby --remote redbot@other.host
     bin/check_standby --quiet                  # failures and the summary only
 
 Checks:
@@ -49,7 +49,11 @@ import time
 from dataclasses import dataclass, field
 from typing import Callable, List, Optional
 
-DEFAULT_REMOTE = "synrg@atutuwej.wrweo.ca"
+# Run as the service user (`redbot`) on the primary: every path below is under
+# /home/redbot on both hosts, and the ssh connects as the user running this (the same
+# identity `backup_redbot` and `bin/push_taxa_db` use - redbot to redbot, no synrg
+# access needed).
+DEFAULT_REMOTE = "atutuwej.wrweo.ca"
 RUN_DIR = "/home/redbot"
 MONOREPO = f"{RUN_DIR}/dronefly-monorepo"
 REPOS = (

@@ -248,6 +248,12 @@ miner database, so steps 3-6 stay manual.
    downloads, ~30 GiB of disk while downloading). `bin/check_standby` fails its `taxa.db
    age` check when it is more than 35 days old, and its `dronefly-miner.timer` check when
    the timer is not enabled.
+   *Planned (2027-01-02 - `dronefly-monorepo/docs/roadmap.md`, `0.7.1.dev2`):* the standby
+   stops building `taxa.db`. `atutuwej`'s 80 GB disk, 4 GB RAM and 2 vCPUs are well below
+   a build's spec, and the ~29 GB archive cache is dead weight there for a <800 MB
+   database. The primary pushes its built `taxa.db` after the nightly build instead, so
+   the standby's `dronefly-miner.timer` is disabled, its archives are deleted, and the
+   `jobs` checks change to match.
 7. **Rehearse**: stop one bot on the primary, start it on the standby, check a command,
    then reverse. A standby that has never run a bot is a plan, not a capability.
 
@@ -266,7 +272,8 @@ miner database, so steps 3-6 stay manual.
   standby -> primary reachable. Without the timers running, "ready" decays the moment
   production is redeployed.
 - **Every scheduled host job is a systemd timer** (*Scheduled host jobs* below):
-  `dronefly-miner.timer` refreshes `taxa.db` daily on both hosts, `check-standby.timer`
+  `dronefly-miner.timer` refreshes `taxa.db` daily on the primary (planned, `0.7.1.dev2`:
+  pushed to the standby from there instead of rebuilt on it), `check-standby.timer`
   runs `bin/check_standby` weekly on the primary, `backup-redbot.timer` runs the 04:00
   backup there, and `check-intents.timer` (dev host, user unit) checks the Apis log. No
   hand-maintained crontab entries are left on the bot hosts. A failing timer fails its
@@ -424,6 +431,13 @@ a timer that has never run: after `systemctl enable --now dronefly-miner.timer` 
   the dev host's `taxa.db` / `taxa-<Instance>.db` copies now - schedule
   `scripts/dronefly-miner.sh` with `DRONEFLY_MONOREPO=~/work/dronefly-monorepo` from a
   user timer or cron if Apis/CuckooBee need fresh autocomplete.
+- *Planned 2027-01-02 (`dronefly-monorepo/docs/roadmap.md`, `0.7.1.dev2`):* the standby's
+  `dronefly-miner.timer` comes out - `atutuwej`'s 80 GB disk, 4 GB RAM and 2 vCPUs are
+  well below a build's spec, and its ~29 GB observation archive cache is dead weight for a
+  <800 MB database. The primary pushes its built `taxa.db` after the nightly build
+  (atomic replace on arrival), the standby keeps only `taxa.db`, and the `jobs` checks
+  change to expect the pushed copy. The standby's pending first rebuild above is
+  superseded by the first push.
 
 ## Decisions this doc assumes
 

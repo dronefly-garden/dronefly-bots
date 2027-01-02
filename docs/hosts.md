@@ -1,10 +1,12 @@
 # Hosts: primary, standby, and what a failover actually takes
 
 Status: verified 2026-12-23 against both hosts with `dronefly-bots/bin/check_standby`
-(which reproduces every claim here, read-only, in about a minute), and **re-verified after
-the 0.7 cutover on 2026-12-27: production and the standby are on the same refs and the audit
-passes all 49 checks**. The sections below keep the history of that day (the 12-23 state, the
-standby pass and the cutover) - see *After the cutover* for the current state.
+(which reproduces every claim here, read-only, in about a minute), re-verified after the
+0.7 cutover on 2026-12-27 (49 checks, 0 failed), and **re-verified after the 0.7.1.dev1
+promotion on 2027-01-02: both hosts are on the same `main` heads and the audit passes all
+53 checks**. The sections below keep the history of each day (the 12-23 state, the standby
+pass, the cutover and the promotion) - see *After the 0.7.1.dev1 promotion* for the
+current state.
 
 The bots are pull-based (Discord gateway), so there is no DNS or load balancer to
 flip: a failover means restoring data and starting services somewhere else. The
@@ -84,6 +86,38 @@ moved production. The day's intermediate audit counts were 11/28 -> 28/21 -> 40/
 48/1 -> 49/0. One regression was found and fixed on the way (workspace place/project aliases
 resolved only by autocomplete; `dronefly 4943764`, deployed the same day) - the details are
 in `docs/history/cutover-0.7.md`.
+
+## After the 0.7.1.dev1 promotion (2027-01-02)
+
+**Production moved to `0.7.1.dev1` on 2027-01-02 - reaction controls are gone, posted
+menus persist across restarts - and the standby tracks it check for check**
+(`bin/check_standby --remote redbot@atutuwej.wrweo.ca` from the primary:
+**53 passed, 0 failed, 53 checks**). Both hosts run the same `main` heads:
+
+| repo | branch | HEAD |
+|---|---|---|
+| `dronefly-monorepo` | `main` | `3a79bf2` |
+| `dronefly` | `main` | `153c4fe` |
+| `dronefly-core` | `main` | `5c351be` |
+| `dronefly-discord` | `main` | `4a6d07a` |
+| `dronefly-cli` | `main` | `9bb02d4` |
+| `dronefly-miner` | `main` | `98fddf1` |
+| `dronefly-doc` | `main` | `2b9fba4` |
+| `Red-DiscordBot` | `dronefly/3.5` | `c396ac1b` |
+| `dronefly-bots` | `main` | `edd132d` |
+
+- Venv on both hosts: `dronefly-core`/`-discord`/`-miner 0.7.1.dev1` (the published set,
+  tags `v0.7.1.dev1`), `Red-DiscordBot 3.5.26` (the fork), `aiohttp 3.14.5`,
+  `filelock 4.5.1`. Dronefly and SeedWasp load `inatcog`; Dumbo and Polistes do not.
+- Verified before the bots moved: `smoke.toml` from the `redbot` account on the primary
+  (its report is on the primary under `dronefly-bots/reports/`, which is gitignored),
+  plus selective steps from `menus.toml` and `config-layer.toml`. The full `menus.toml`
+  walk (including the new `persistence.inactive` step), the full `config-layer.toml`
+  walk and the `failover.toml` drill were **not** run for this promotion and stay open.
+- What users see: reaction buttons are gone (views and selects instead); posted
+  TaxonMenu/CountMenu messages survive a restart; unpersisted menus (owner-only lists,
+  search results) answer a late press with an ephemeral "no longer active" notice
+  instead of the client reporting that the bot did not respond.
 
 ## What a failover would have taken before §6 (2026-12-23)
 

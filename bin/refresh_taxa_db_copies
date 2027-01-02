@@ -21,14 +21,17 @@ Run as `redbot`:
 
 Only instances that load `inatcog` have a copy (on production: Dronefly and SeedWasp).
 
-A copy is refreshed only when the master is newer (mtime), so a run after a build that
-found nothing new to do is a no-op. The copy is byte-for-byte the master, written beside
-it and renamed into place, so a bot holding the old copy keeps a whole file and the new
-one is complete; any -wal/-shm left by the replaced copy are removed.
+A copy is refreshed only when it does not match the master - size first, then sha256.
+mtime is not trusted: a mirrored master keeps the primary's mtime, which can be *older*
+than the copies it replaces (that is how the standby's copies came to be skipped once).
+So a run after a build that found nothing new to do is a no-op, and a push always
+reconciles the copies. The copy is byte-for-byte the master, written beside it and renamed
+into place, so a bot holding the old copy keeps a whole file and the new one is complete;
+any -wal/-shm left by the replaced copy are removed.
 
 Options:
   --dry-run        print what would be refreshed, and change nothing
-  --force          refresh every copy, whether or not the master is newer
+  --force          refresh every copy, even one that already matches the master
   --copies NAMES   the copy filenames this host should have (create missing, refresh
                    stale, fail on anything else); default: whichever copies exist
 
@@ -38,6 +41,7 @@ Overrides: TAXA_DIR.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
 from pathlib import Path
 import shutil
@@ -51,6 +55,23 @@ COPY_PATTERN = "taxa-*.db"
 
 def say(text: str) -> None:
     print(text)
+
+
+def sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(2**20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def is_current(master: Path, copy: Path, master_sha: str) -> bool:
+    """Is copy already byte-for-byte the master?"""
+    if not copy.exists():
+        return False
+    if copy.stat().st_size != master.stat().st_size:
+        return False
+    return sha256(copy) == master_sha
 
 
 def instance_copies(directory: Path) -> list[Path]:
@@ -131,13 +152,15 @@ def main(argv: list[str] | None = None) -> int:
         say(f"no copies : nothing matching {COPY_PATTERN} in {directory}")
         return 0
 
-    master_mtime = master.stat().st_mtime
+    if not args.dry_run:
+        checkpoint(master)
+    master_sha = sha256(master)
     missing: list[Path] = []
     stale: list[Path] = []
     for copy in targets:
         if not copy.exists():
             missing.append(copy)
-        elif args.force or master_mtime > copy.stat().st_mtime:
+        elif args.force or not is_current(master, copy, master_sha):
             stale.append(copy)
 
     for copy in extras:
@@ -156,7 +179,6 @@ def main(argv: list[str] | None = None) -> int:
         say("(dry run: nothing written)")
         return 1 if extras else 0
 
-    checkpoint(master)
     for copy in missing + stale:
         try:
             refresh(master, copy)

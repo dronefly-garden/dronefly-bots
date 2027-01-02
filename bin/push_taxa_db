@@ -19,7 +19,8 @@ already use, because the standby cannot reach the primary.
   place - the build renames a finished file over it and the bots only read it - so it is
   mirrored as it stands, after folding any non-empty `-wal` into it.
 - Nothing is transferred when the standby already holds the master's sha256, so the daily
-  run is a no-op unless the miner rebuilt the database.
+  run is a no-op unless the miner rebuilt the database. The per-instance copies are
+  checked either way, so one that has fallen behind the master is put right.
 - The standby's `taxa.db` is replaced atomically: rsync writes its temporary file in the
   destination directory and renames it into place when the transfer completes, so a bot
   reading it never sees a partial database.
@@ -213,25 +214,29 @@ def main(argv: list[str] | None = None) -> int:
 
     checkpoint(source)
     local_sha = sha256(source)
-    if remote_sha256(dest) == local_sha:
+    in_step = remote_sha256(dest) == local_sha
+    if in_step:
         say(f"in step   : {dest} already has {local_sha[:12]}")
-        return 0
+    else:
+        cmd = rsync_command(source, dest)
+        try:
+            done = subprocess.run(
+                cmd, capture_output=True, text=True, timeout=RSYNC_TIMEOUT
+            )
+        except subprocess.TimeoutExpired:
+            say(f"failed    : rsync to {dest} timed out after {RSYNC_TIMEOUT}s")
+            return 1
+        if done.returncode != 0:
+            say(f"failed    : rsync to {dest}: {done.stderr.strip()}")
+            return 1
+        remove_remote_sidecars(dest)
 
-    cmd = rsync_command(source, dest)
-    try:
-        done = subprocess.run(
-            cmd, capture_output=True, text=True, timeout=RSYNC_TIMEOUT
-        )
-    except subprocess.TimeoutExpired:
-        say(f"failed    : rsync to {dest} timed out after {RSYNC_TIMEOUT}s")
-        return 1
-    if done.returncode != 0:
-        say(f"failed    : rsync to {dest}: {done.stderr.strip()}")
-        return 1
-    remove_remote_sidecars(dest)
+    # The copies are reconciled even when the master was already in step: a copy can lag
+    # behind it (an interrupted earlier run, a manual restore) and would win at failover.
     if not refresh_remote_copies(dest, local_copies(source)):
         return 1
-    say(f"pushed    : {dest} ({local_sha[:12]})")
+    if not in_step:
+        say(f"pushed    : {dest} ({local_sha[:12]})")
     return 0
 
 

@@ -407,7 +407,10 @@ def test_push_taxa_db_skips_when_the_standby_is_in_step(tmp_path, monkeypatch, c
 
     assert push_taxa_db.main([]) == 0
     assert "in step" in capsys.readouterr().out
-    assert calls == []
+    # No rsync, but the standby's copies are still reconciled
+    assert len(calls) == 1
+    assert calls[0][0] == "ssh"
+    assert calls[0][-1].startswith("/home/redbot/dronefly-bots/bin/refresh_taxa_db_copies")
 
 
 def test_push_taxa_db_pushes_a_rebuilt_database(tmp_path, monkeypatch, capsys):
@@ -502,19 +505,20 @@ def make_instance_copy(directory: Path, name: str, content: str, age: float) -> 
     return copy
 
 
-def test_refresh_copies_only_when_the_master_is_newer(tmp_path, monkeypatch, capsys):
+def test_refresh_copies_compares_content_not_mtime(tmp_path, monkeypatch, capsys):
+    """A mirrored master keeps the primary's mtime, which can be older than the copies."""
     master = tmp_path / "taxa.db"
     master.write_bytes(b"new build")
-    stale = make_instance_copy(tmp_path, "taxa-Dronefly.db", "old build", age=-60)
-    current = make_instance_copy(tmp_path, "taxa-SeedWasp.db", "same build", age=60)
+    stale = make_instance_copy(tmp_path, "taxa-Dronefly.db", "old build", age=60)
+    current = make_instance_copy(tmp_path, "taxa-SeedWasp.db", "new build", age=-60)
     monkeypatch.setenv("TAXA_DIR", str(tmp_path))
 
     assert refresh_taxa_db_copies.main([]) == 0
     out = capsys.readouterr().out
-    assert "refreshed : taxa-Dronefly.db" in out
-    assert "taxa-SeedWasp.db" not in out
+    assert "refreshed : taxa-Dronefly.db" in out  # newer mtime, wrong content
+    assert "taxa-SeedWasp.db" not in out  # older mtime, same content
     assert stale.read_bytes() == master.read_bytes()
-    assert current.read_bytes() == b"same build"
+    assert current.read_bytes() == b"new build"
 
 
 def test_refresh_copies_is_byte_identical_and_prunes_sidecars(tmp_path, monkeypatch):
@@ -544,15 +548,20 @@ def test_refresh_copies_noop_when_current(tmp_path, monkeypatch, capsys):
 def test_refresh_copies_force_and_dry_run(tmp_path, monkeypatch, capsys):
     master = tmp_path / "taxa.db"
     master.write_bytes(b"new build")
-    copy = make_instance_copy(tmp_path, "taxa-Dronefly.db", "old build", age=60)
+    copy = make_instance_copy(tmp_path, "taxa-Dronefly.db", "new build", age=-60)
+    before = copy.stat().st_mtime
     monkeypatch.setenv("TAXA_DIR", str(tmp_path))
+
+    assert refresh_taxa_db_copies.main(["--dry-run"]) == 0
+    assert "are up to date" in capsys.readouterr().out
 
     assert refresh_taxa_db_copies.main(["--force", "--dry-run"]) == 0
     assert "to refresh: taxa-Dronefly.db" in capsys.readouterr().out
-    assert copy.read_bytes() == b"old build"  # dry run wrote nothing
+    assert copy.stat().st_mtime == before  # dry run wrote nothing
 
     assert refresh_taxa_db_copies.main(["--force"]) == 0
     assert copy.read_bytes() == b"new build"
+    assert copy.stat().st_mtime > before  # rewritten, so bots reload it
 
 
 def test_refresh_copies_ignores_the_master_and_staging(tmp_path, monkeypatch):

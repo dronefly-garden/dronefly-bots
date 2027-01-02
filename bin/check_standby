@@ -30,9 +30,10 @@ Checks:
   `backup-redbot.timer` enabled on the primary, and `taxa.db` no older than
   `MAX_TAXA_DB_AGE_DAYS`, the same file on both hosts (the primary pushes it with
   `bin/push_taxa_db`; the miner runs daily but only rebuilds when upstream publishes
-  newer archives, on roughly a weekly / 28-day cadence) and matching every per-instance
-  `taxa-<Instance>.db` copy on each host (`bin/refresh_taxa_db_copies`; an instance opens
-  its copy when one exists, so a stale copy is a bot on an older build).
+  newer archives, on roughly a weekly / 28-day cadence), a `taxa-<Instance>.db` copy for
+  every `inatcog` instance on the primary, the same set of copy names on both hosts,
+  and every copy matching its host's master (`bin/refresh_taxa_db_copies`; an instance
+  opens its copy when one exists, so a stale copy is a bot on an older build).
 
 Nothing is written on either host, and no file content is read beyond version strings.
 """
@@ -94,6 +95,22 @@ STALE_COPIES_CMD = (
     "m=$(sha256sum taxa.db 2>/dev/null | cut -c1-12); "
     'for f in taxa-*.db; do case "$f" in *.tmp*) continue ;; esac; '
     '[ "$(sha256sum "$f" | cut -c1-12)" = "$m" ] || echo "$f"; done'
+)
+# The instances that load `inatcog` and so read the taxon database: the primary and the
+# standby must have a taxa-<Instance>.db copy for each. Hardcoded for the fleet we run
+# (Dumbo and Polistes do not load inatcog). The parked operational-inventory plan
+# (dronefly-monorepo/docs/ops-inventory.md) makes this configuration, so that a host or
+# bot which does not use the miner gets WARN/INFO rather than FAIL.
+INATCOG_INSTANCES = ("Dronefly", "SeedWasp")
+# The copies a host has, by name, to compare the standby's set with the primary's.
+COPY_NAMES_CMD = (
+    f"cd {TAXA_DIR} 2>/dev/null || exit 0; "
+    "ls -1 taxa-*.db 2>/dev/null | grep -vx taxa.db | sort | tr '\\n' ' '"
+)
+# The copies the primary must have: one per inatcog instance.
+MISSING_COPIES_CMD = (
+    f"cd {TAXA_DIR} 2>/dev/null || exit 0; for n in {' '.join(INATCOG_INSTANCES)}; do "
+    '[ -f "taxa-$n.db" ] || echo "taxa-$n.db"; done'
 )
 # Upstream DWC-A archives are published on a ~7-day (observations) and ~28-day
 # (taxonomy) cadence and the miner only rebuilds when they change, so allow the
@@ -526,6 +543,15 @@ def audit_jobs(a: Audit) -> None:
         "stale copy: inatcog opens taxa-<Instance>.db when it exists "
         "(run bin/refresh_taxa_db_copies)",
     )
+    a.local(
+        "jobs",
+        "inatcog instance copies",
+        MISSING_COPIES_CMD,
+        lambda out: out.strip() == "",
+        "missing copy for an inatcog instance: "
+        "run bin/refresh_taxa_db_copies (or copy taxa.db over it)",
+    )
+    a.compare("jobs", "taxa.db copy names", COPY_NAMES_CMD)
 
 
 def main(argv: List[str]) -> int:

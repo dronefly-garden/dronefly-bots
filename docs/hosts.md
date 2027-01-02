@@ -247,19 +247,23 @@ miner database, so steps 3-6 stay manual.
    `dronefly-miner.timer`, 02:00 push) runs `bin/push_taxa_db`, which snapshots
    `~/.local/share/dronefly-miner/taxa.db` with sqlite's backup API (~800 MB) and rsyncs
    it here, replacing the file atomically and only when the sha256 differs. The push then
-   runs `bin/refresh_taxa_db_copies` here, which refreshes each instance's
-   `taxa-<Instance>.db` from the pushed master - the copies have to move too, because
-   `inatcog` opens an instance's own copy when one exists and reloads it on an mtime
-   change (that is the seamless cutover), so a stale copy would win over a fresh master.
-   Nothing else in that directory is needed at runtime: the archives, the extracted
-   taxonomy CSVs and `taxon_aggregates.parquet` are build-time inputs, and the search rows
-   in `taxa.db` already carry what the parquet feeds it. Any `-wal`/`-shm` sidecars an
-   older WAL-mode copy left behind are removed. Do not run `dronefly-miner` on this host:
-   `atutuwej` is an 80 GB / 4 GB RAM / 2 vCPU VPS - below a build's spec (~30 GiB of disk
-   while downloading) - and its CPU lacks the AVX/AVX2 features Polars needs, so a build
-   dies with SIGILL after the ~31 GB download (the miner's pre-flight check now fails fast
+   runs `bin/refresh_taxa_db_copies` here with the primary's copy names (`--copies`),
+   which refreshes each `taxa-<Instance>.db` from the pushed master, creates any copy the
+   standby is missing, and fails on a copy the primary does not have - the copies have to
+   move too, because `inatcog` opens an instance's own copy when one exists and reloads
+   it on an mtime change (that is the seamless cutover), so a stale copy would win over a
+   fresh master. Only the instances that load `inatcog` have a copy: on production,
+   Dronefly and SeedWasp (Dumbo and Polistes never read `taxa.db`). Nothing else in that
+   directory is needed at runtime: the archives, the extracted taxonomy CSVs and
+   `taxon_aggregates.parquet` are build-time inputs, and the search rows in `taxa.db`
+   already carry what the parquet feeds it. Any `-wal`/`-shm` sidecars an older WAL-mode
+   copy left behind are removed. Do not run `dronefly-miner` on this host: `atutuwej` is
+   an 80 GB / 4 GB RAM / 2 vCPU VPS - below a build's spec (~30 GiB of disk while
+   downloading) - and its CPU lacks the AVX/AVX2 features Polars needs, so a build dies
+   with SIGILL after the ~31 GB download (the miner's pre-flight check now fails fast
    instead). `bin/check_standby` fails when `taxa.db` is missing or more than 35 days
-   old, when the standby's master differs from the primary's, when any instance copy
+   old, when the standby's master differs from the primary's, when the primary lacks a
+   copy for an `inatcog` instance or the two hosts' copy names differ, when any copy
    differs from its host's master, or when `dronefly-miner.timer` is enabled here.
 7. **Rehearse**: stop one bot on the primary, start it on the standby, check a command,
    then reverse. A standby that has never run a bot is a plan, not a capability.
@@ -434,9 +438,16 @@ followed:
 - `bin/refresh_taxa_db_copies` replaces the copy loop the dropped crontab wrapper
   (`~/bin/dronefly-miner.sh`) ran: `ExecStartPost=` on `dronefly-miner.service` refreshes
   each instance copy after a build on the primary, and `bin/push_taxa_db` runs it on the
-  standby after a push. Each bot opens its own copy when one exists (`inatcog/inatcog.py`)
-  and reloads on its mtime, so this is what carries a new build to a running bot - and,
-  without it, the primary's copies went stale the day the timer replaced the wrapper.
+  standby after a push, passing the primary's copy names (`--copies`). Each bot that
+  loads `inatcog` opens its own copy when one exists (`inatcog/inatcog.py`) and reloads
+  on its mtime, so this is what carries a new build to a running bot - and, without it,
+  the primary's copies went stale the day the timer replaced the wrapper. The audit's
+  list of which instances have copies is hardcoded to this fleet
+  (`check_standby.INATCOG_INSTANCES`: Dronefly and SeedWasp); the parked plan in
+  `dronefly-monorepo/docs/ops-inventory.md` would make that configuration and give other
+  hosts WARN/INFO instead of FAIL.
+
+**Still to do on the hosts** (operator steps, in order): copy `taxa-push.{service,timer}`
 
 **Still to do on the hosts** (operator steps, in order): copy `taxa-push.{service,timer}`
 and the updated `dronefly-miner.service` to `/etc/systemd/system` on the primary, then
@@ -459,10 +470,12 @@ copies are the 2026-11-20 ones, and confirm `bin/check_standby` passes every `jo
   runs under `red@.service`.
 - `bin/check_standby` now fails if `dronefly-miner.timer` or `taxa-push.timer` is not
   enabled on the primary, if `dronefly-miner.timer` *is* enabled on the standby, if
-  `check-standby.timer` is not enabled on the primary, or if `taxa.db` is missing, more
-  than 35 days old, or a different file on the standby than on the primary (the miner only
+  `check-standby.timer` is not enabled on the primary, if `taxa.db` is missing, more than
+  35 days old, or a different file on the standby than on the primary (the miner only
   rebuilds when upstream publishes newer archives - a ~7-day observation and ~28-day
-  taxonomy cadence - so the threshold allows the slower cadence plus a week's slack).
+  taxonomy cadence - so the threshold allows the slower cadence plus a week's slack), if
+  the primary has no `taxa-<Instance>.db` copy for an `inatcog` instance, if the two
+  hosts' copy names differ, or if any copy differs from its host's master.
 - `backup-redbot.timer` runs `bin/backup_redbot` from the checkout, so the `~/bin`
   symlinks stay only for manual runs. At failover the standby becomes the backup host:
   enable `backup-redbot.timer` there, and mind `publish.backups` - the script rsyncs to

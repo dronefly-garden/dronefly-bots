@@ -78,11 +78,11 @@ bin/run_checklist checklists/failover.toml   # the runbook, if the primary is go
 
 The scheduled host jobs are systemd timers from `systemd/` (`docs/hosts.md`,
 *Scheduled host jobs*): `dronefly-miner.timer` refreshes `taxa.db` daily on the primary
-(its `ExecStartPost=` then runs `bin/refresh_taxa_db_copies`, which refreshes each bot's
-`taxa-<Instance>.db` copy from the new master so running bots cut over),
-`taxa-push.timer` pushes the built database and refreshes those copies on the standby
-there (`bin/push_taxa_db`; the standby only stores it - its CPU and disk cannot run a
-build), `check-standby.timer` audits the standby weekly on the primary,
+(its `ExecStartPost=` then runs `bin/refresh_taxa_db_copies`, which refreshes each
+`inatcog` instance's `taxa-<Instance>.db` copy from the new master so running bots cut
+over), `taxa-push.timer` pushes the built database and mirrors those copies on the
+standby there (`bin/push_taxa_db`; the standby only stores it - its CPU and disk cannot
+run a build), `check-standby.timer` audits the standby weekly on the primary,
 `backup-redbot.timer` runs the 04:00 backup there, and `check-intents.timer` (dev host,
 user unit) runs `bin/check_intents` daily against the Apis log. No crontab entries
 remain on the bot hosts.

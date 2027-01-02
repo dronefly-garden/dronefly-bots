@@ -15,7 +15,11 @@ Run as `redbot`:
   changes the master refreshes the copies (the crontab wrapper this replaced, `scripts/
   dronefly-miner.sh`, did the same copy loop);
 - on the standby, over ssh from the primary's `bin/push_taxa_db`, after the master has
-  been pushed: the standby's copies must move too, or a failover starts on them.
+  been pushed: the standby's copies must move too, or a failover starts on them. There the
+  push passes `--copies` with the primary's copy names, so a copy the standby is missing
+  is created rather than skipped, and one it has that production does not is a failure.
+
+Only instances that load `inatcog` have a copy (on production: Dronefly and SeedWasp).
 
 A copy is refreshed only when the master is newer (mtime), so a run after a build that
 found nothing new to do is a no-op. The copy is byte-for-byte the master, written beside
@@ -23,8 +27,10 @@ it and renamed into place, so a bot holding the old copy keeps a whole file and 
 one is complete; any -wal/-shm left by the replaced copy are removed.
 
 Options:
-  --dry-run   print what would be refreshed, and change nothing
-  --force     refresh every copy, whether or not the master is newer
+  --dry-run        print what would be refreshed, and change nothing
+  --force          refresh every copy, whether or not the master is newer
+  --copies NAMES   the copy filenames this host should have (create missing, refresh
+                   stale, fail on anything else); default: whichever copies exist
 
 Overrides: TAXA_DIR.
 """
@@ -82,11 +88,28 @@ def refresh(master: Path, copy: Path) -> None:
         copy.with_name(copy.name + suffix).unlink(missing_ok=True)
 
 
+def wanted_copies(value: str | None) -> list[str] | None:
+    """Parse --copies: a comma-separated filename list, or None when not given."""
+    if value is None:
+        return None
+    return [name.strip() for name in value.split(",") if name.strip()]
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--dry-run", action="store_true", help="change nothing")
     parser.add_argument(
         "--force", action="store_true", help="refresh copies that are already current"
+    )
+    parser.add_argument(
+        "--copies",
+        metavar="NAMES",
+        help=(
+            "comma-separated copy filenames this host should have, e.g. "
+            "taxa-Dronefly.db,taxa-SeedWasp.db: create any that are missing, refresh "
+            "stale ones, and fail on any copy not named (default: refresh whichever "
+            "copies exist)"
+        ),
     )
     args = parser.parse_args(argv)
 
@@ -96,33 +119,53 @@ def main(argv: list[str] | None = None) -> int:
         say(f"failed    : no master database at {master}")
         return 1
 
-    targets = instance_copies(directory)
-    if not targets:
+    existing = instance_copies(directory)
+    wanted = wanted_copies(args.copies)
+    if wanted is None:
+        targets = existing
+        extras: list[Path] = []
+    else:
+        targets = [directory / name for name in wanted]
+        extras = [copy for copy in existing if copy.name not in wanted]
+    if not targets and not extras:
         say(f"no copies : nothing matching {COPY_PATTERN} in {directory}")
         return 0
 
     master_mtime = master.stat().st_mtime
-    stale = [
-        copy for copy in targets if args.force or master_mtime > copy.stat().st_mtime
-    ]
-    if not stale:
-        say(f"current   : all {len(targets)} copies of {master.name} are up to date")
-        return 0
+    missing: list[Path] = []
+    stale: list[Path] = []
+    for copy in targets:
+        if not copy.exists():
+            missing.append(copy)
+        elif args.force or master_mtime > copy.stat().st_mtime:
+            stale.append(copy)
+
+    for copy in extras:
+        say(f"extra     : {copy.name} (not in --copies)")
+    if not missing and not stale:
+        if targets:
+            say(
+                f"current   : all {len(targets)} copies of {master.name} are up to date"
+            )
+        return 1 if extras else 0
     if args.dry_run:
+        for copy in missing:
+            say(f"to create : {copy.name}")
         for copy in stale:
             say(f"to refresh: {copy.name}")
         say("(dry run: nothing written)")
-        return 0
+        return 1 if extras else 0
 
     checkpoint(master)
-    for copy in stale:
+    for copy in missing + stale:
         try:
             refresh(master, copy)
         except OSError as exc:
             say(f"failed    : {copy.name}: {exc}")
             return 1
-        say(f"refreshed : {copy.name}")
-    return 0
+        verb = "created  " if copy in missing else "refreshed"
+        say(f"{verb} : {copy.name}")
+    return 1 if extras else 0
 
 
 if __name__ == "__main__":

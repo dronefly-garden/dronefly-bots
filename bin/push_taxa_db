@@ -21,10 +21,13 @@ already use, because the standby cannot reach the primary.
 - The standby's `taxa.db` is replaced atomically: rsync writes its temporary file in the
   destination directory and renames it into place when the transfer completes, so a bot
   reading it never sees a partial database.
-- The standby's per-instance copies (`taxa-<Instance>.db`) are then refreshed from the
-  pushed master by `bin/refresh_taxa_db_copies` over ssh - the same script the primary
-  runs after a build. They have to move: `inatcog` opens an instance's own copy when one
-  exists, so a copy left at an older build would win over the fresh master at failover.
+- The standby's per-instance copies (`taxa-<Instance>.db`) are then mirrored from the
+  pushed master by `bin/refresh_taxa_db_copies` over ssh, called with the primary's copy
+  names (`--copies`): the standby creates any it is missing, refreshes stale ones, and
+  fails on a copy the primary does not have, so both hosts end up with the same set. They
+  have to move: `inatcog` opens an instance's own copy when one exists, so a copy left at
+  an older build would win over the fresh master at failover. Only instances that load
+  `inatcog` have a copy (Dronefly and SeedWasp on production).
 - Any -wal/-shm sidecars left by an older WAL-mode copy are removed after the push.
 - The archives, the extracted taxonomy CSVs and `taxon_aggregates.parquet` are build-time
   inputs only, and the counts the parquet feeds are baked into the database's search rows
@@ -52,6 +55,7 @@ TAXA_DB = Path.home() / ".local" / "share" / "dronefly-miner" / "taxa.db"
 # The same relative path on the standby: rsync's remote side and the ssh hash both run
 # in redbot's home there.
 REMOTE_TAXA_DB = ".local/share/dronefly-miner/taxa.db"
+COPY_PATTERN = "taxa-*.db"
 DEFAULT_DEST = f"atutuwej.wrweo.ca:{REMOTE_TAXA_DB}"
 SSH = "ssh -o BatchMode=yes"
 RSYNC_TIMEOUT = 1800
@@ -91,14 +95,28 @@ def remote_sha256(dest: str) -> str | None:
     return done.stdout.strip() or None
 
 
-def refresh_remote_copies(dest: str) -> bool:
-    """Refresh the standby's taxa-<Instance>.db copies from the pushed master.
+def local_copies(source: Path) -> list[str]:
+    """The per-instance copies this host has, by filename (the master excluded)."""
+    return sorted(
+        path.name
+        for path in source.parent.glob(COPY_PATTERN)
+        if path.name != source.name and not path.name.endswith((".tmp", ".building"))
+    )
+
+
+def refresh_remote_copies(dest: str, copies: list[str]) -> bool:
+    """Mirror the primary's taxa-<Instance>.db copies onto the standby.
 
     Each instance opens its own copy when one exists (`inatcog/inatcog.py`), so a copy
-    left at an older build would win over the fresh master on a failover. The same
-    script the primary runs after a build does it there.
+    left at an older build would win over the fresh master on a failover. `copies` is
+    the primary's set: the standby creates any it is missing, refreshes stale ones, and
+    fails if it has a copy the primary does not, so both hosts end up with the same set.
     """
     host, _, _path = dest.partition(":")
+    remote = (
+        "/home/redbot/dronefly-bots/bin/refresh_taxa_db_copies --copies "
+        + shlex.quote(",".join(copies))
+    )
     try:
         done = subprocess.run(
             [
@@ -108,7 +126,7 @@ def refresh_remote_copies(dest: str) -> bool:
                 "-o",
                 "ConnectTimeout=10",
                 host,
-                "/home/redbot/dronefly-bots/bin/refresh_taxa_db_copies",
+                remote,
             ],
             capture_output=True,
             text=True,
@@ -246,7 +264,7 @@ def main(argv: list[str] | None = None) -> int:
         say(f"failed    : rsync to {dest}: {done.stderr.strip()}")
         return 1
     remove_remote_sidecars(dest)
-    if not refresh_remote_copies(dest):
+    if not refresh_remote_copies(dest, local_copies(source)):
         return 1
     say(f"pushed    : {dest} ({snap_sha[:12]})")
     return 0

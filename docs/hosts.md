@@ -425,10 +425,11 @@ observations archive, then died with SIGILL (status 132): its CPU lacks the
 requires, which Polars only warns about at import - after the download. Three changes
 followed:
 
-- `dronefly-miner` now checks the CPU before downloading anything: it compares the loaded
-  Polars runtime's `BUILD_FEATURE_FLAGS` with the host's CPUID flags and fails with the
+- `dronefly-miner` now checks the CPU before downloading anything and fails with the
   missing features and the remedy (`polars[rtcompat]`, or build on another host);
-  `POLARS_SKIP_CPU_CHECK=1` still bypasses it.
+  `POLARS_SKIP_CPU_CHECK=1` still bypasses it. The check imports Polars in a **child
+  process**: importing the runtime is itself enough to die with SIGILL on this host (the
+  first version of the check imported it in-process and died the same way, 12:57 UTC).
 - the standby no longer builds `taxa.db` at all: `taxa-push.timer` on the primary pushes
   it daily (`bin/push_taxa_db`), and the standby's `dronefly-miner.timer` comes out.
 - the `jobs` checks in `bin/check_standby` follow: `dronefly-miner.timer` and

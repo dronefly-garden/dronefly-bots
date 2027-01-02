@@ -2,11 +2,12 @@
 
 Status: verified 2026-12-23 against both hosts with `dronefly-bots/bin/check_standby`
 (which reproduces every claim here, read-only, in about a minute), re-verified after the
-0.7 cutover on 2026-12-27 (49 checks, 0 failed), and **re-verified after the 0.7.1.dev1
-promotion on 2027-01-02: both hosts are on the same `main` heads and the audit passes all
-53 checks**. The sections below keep the history of each day (the 12-23 state, the standby
-pass, the cutover and the promotion) - see *After the 0.7.1.dev1 promotion* for the
-current state.
+0.7 cutover on 2026-12-27 (49 checks, 0 failed), after the 0.7.1.dev1 promotion on
+2027-01-02 (53 checks, 0 failed), and again later that day after the standby's failed
+rebuild and the changes it brought: **65 checks, 0 failed** (run as `redbot` on the
+primary). The sections below keep the history of each day (the 12-23 state, the standby
+pass, the cutover, the promotion, the failed standby rebuild) - see *Scheduled host jobs*
+for the current state.
 
 The bots are pull-based (Discord gateway), so there is no DNS or load balancer to
 flip: a failover means restoring data and starting services somewhere else. The
@@ -453,17 +454,18 @@ followed:
 
 **Still to do on the hosts** (operator steps, in order): copy `taxa-push.{service,timer}`
 
-**Still to do on the hosts** (operator steps, in order): copy `taxa-push.{service,timer}`
-and the updated `dronefly-miner.service` to `/etc/systemd/system` on the primary, then
-`sudo systemctl daemon-reload`, `sudo systemctl enable --now taxa-push.timer`, and run
-`~/dronefly-bots/bin/refresh_taxa_db_copies` once there (the primary's copies stopped
-being refreshed when the crontab wrapper was dropped). Disable and remove
-`dronefly-miner.{service,timer}` on the standby and delete its archive cache
-(`~/.local/share/dronefly-miner/inaturalist-*.dwca.zip`, `inaturalist-taxonomy.dwca/`,
-`taxon_aggregates.parquet`, plus any `taxa*.db-wal`/`-shm` - ~30 GB freed, keeping
-`taxa.db` and the `taxa-<Instance>.db` copies). Then run
-`~/dronefly-bots/bin/push_taxa_db` on the primary once, because the standby's master and
-copies are the 2026-11-20 ones, and confirm `bin/check_standby` passes every `jobs` check.
+**Done 2027-01-02, the same day:** `taxa-push.{service,timer}` and the updated
+`dronefly-miner.service` are installed on the primary (`taxa-push.timer` enabled, 02:00)
+and its copies were refreshed; `dronefly-miner.{service,timer}` and the ~30 GB archive
+cache are gone from the standby, leaving `taxa.db` and the `taxa-<Instance>.db` copies;
+the first `bin/push_taxa_db` mirrored the master (byte-for-byte) and
+`bin/refresh_taxa_db_copies --copies taxa-Dronefly.db,taxa-SeedWasp.db` refreshed the
+standby's copies. Two fixes came out of the first runs: the push transforms nothing (a
+sqlite-backup snapshot could never hash the same as the master the audit compares it
+with), and the copy refresh compares content (size, then sha256) rather than mtime,
+because a mirrored master keeps the primary's older mtime. The audit, run as `redbot` on
+the primary (`check_standby` connects as the user running it - redbot to redbot, no
+`synrg` access), passes **65 checks, 0 failed**.
 
 - Failures surface as failed units and journal lines: `systemctl --failed`,
   `journalctl -u dronefly-miner`, `journalctl -u check-standby`, and for the user timer
